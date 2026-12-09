@@ -52,7 +52,17 @@ export default function Modal({ open, onClose, title, children, variant = "cente
       window.clearTimeout(timer);
       document.removeEventListener("keydown", handleKey);
       document.body.style.overflow = previousOverflow;
-      previous?.focus();
+      // The dialog stays in the page while its closing animation plays, so make sure
+      // nothing inside it keeps focus (a focused text field keeps the on-screen
+      // keyboard open). Then return focus to whatever opened the dialog, but never
+      // to a field inside the dialog: an autoFocus field is already focused when
+      // this effect runs, so `previous` can be that field.
+      const dialog = dialogRef.current;
+      const active = document.activeElement as HTMLElement | null;
+      if (dialog && active && dialog.contains(active)) active.blur();
+      if (previous && previous.isConnected && !(dialog && dialog.contains(previous))) {
+        previous.focus({ preventScroll: true });
+      }
     };
   }, [open]);
 
