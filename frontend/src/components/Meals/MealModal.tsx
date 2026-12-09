@@ -625,7 +625,7 @@ export default function MealModal({
         )}
 
         {showForm && (
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4 flex-1 min-h-0 overflow-auto">
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4 flex-1 min-h-0 overflow-auto -m-1 p-1">
             {compare && libRecipe && (
               <p
                 className={`rounded-xl px-3 py-2 text-sm ${
@@ -711,7 +711,7 @@ export default function MealModal({
                   + Add ingredient
                 </button>
               </div>
-              <div className="space-y-2 max-h-72 overflow-auto p-0.5">
+              <div className="space-y-2 max-h-72 overflow-auto -mx-1 p-1">
                 {ingredients.map((ing, idx) => {
                   const d = compare ? diffIngredient(ing, libMap) : null;
                   const key = `ing:${ingredientKey(ing.name)}`;
