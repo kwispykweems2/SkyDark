@@ -604,6 +604,25 @@ export function getMealRecipesWithIngredients() {
   return recipes.map((r) => ({ ...r, ingredients: byRecipe[r.id] ?? [] }));
 }
 
+export function updateMealRecipe(recipeId, data = {}) {
+  const updateMeals = data.update_meals !== false;
+  if (data.name !== undefined) {
+    run(db, "UPDATE meal_recipes SET name = ? WHERE id = ?", [data.name, recipeId]);
+    if (updateMeals) run(db, "UPDATE meals SET name = ? WHERE meal_recipe_id = ?", [data.name, recipeId]);
+  }
+  if (Array.isArray(data.ingredients)) {
+    run(db, "DELETE FROM meal_ingredients WHERE recipe_id = ?", [recipeId]);
+    const clean = data.ingredients.map((ing) => ({ name: ing.name ?? "", quantity: ing.quantity ?? "", unit: ing.unit ?? "" }));
+    for (const ing of clean) {
+      run(db, "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)", [
+        randomUUID(), recipeId, ing.name, ing.quantity, ing.unit,
+      ]);
+    }
+    if (updateMeals) run(db, "UPDATE meals SET ingredients = ? WHERE meal_recipe_id = ?", [JSON.stringify(clean), recipeId]);
+  }
+  save();
+}
+
 export function deleteMealRecipe(recipeId) {
   run(db, "DELETE FROM meal_ingredients WHERE recipe_id = ?", [recipeId]);
   run(db, "UPDATE meals SET meal_recipe_id = NULL WHERE meal_recipe_id = ?", [recipeId]);

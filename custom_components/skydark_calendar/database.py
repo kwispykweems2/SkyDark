@@ -1037,6 +1037,51 @@ class SkydarkDatabase:
                     )
         return id_
 
+    def update_meal_recipe(
+        self,
+        recipe_id: str,
+        name: str | None = None,
+        ingredients: list[dict] | None = None,
+        update_meals: bool = True,
+    ) -> None:
+        """Update a library recipe's name and/or ingredients.
+
+        When ``update_meals`` is True, planned meals linked to this recipe are
+        updated too so the weekly grid and shopping list stay in sync.
+        """
+        with self._connection() as conn:
+            if name is not None:
+                conn.execute(
+                    "UPDATE meal_recipes SET name = ? WHERE id = ?",
+                    (name, recipe_id),
+                )
+            if ingredients is not None:
+                conn.execute(
+                    "DELETE FROM meal_ingredients WHERE recipe_id = ?", (recipe_id,)
+                )
+                for ing in ingredients:
+                    conn.execute(
+                        "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)",
+                        (
+                            str(uuid.uuid4()),
+                            recipe_id,
+                            ing.get("name", ""),
+                            ing.get("quantity", ""),
+                            ing.get("unit", ""),
+                        ),
+                    )
+            if update_meals:
+                if name is not None:
+                    conn.execute(
+                        "UPDATE meals SET name = ? WHERE meal_recipe_id = ?",
+                        (name, recipe_id),
+                    )
+                if ingredients is not None:
+                    conn.execute(
+                        "UPDATE meals SET ingredients = ? WHERE meal_recipe_id = ?",
+                        (json.dumps(ingredients), recipe_id),
+                    )
+
     def get_meal_recipe_ingredients(self, recipe_id: str) -> list[dict]:
         with self._connection() as conn:
             cur = conn.execute(

@@ -8,7 +8,7 @@ import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
 import PinPrompt from "../components/Common/PinPrompt";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import { usePinGate } from "../hooks/usePinGate";
-import { serviceAddMealRecipe, serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe } from "../lib/skyDarkApi";
+import { serviceAddMealRecipe, serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe, serviceUpdateMealRecipe } from "../lib/skyDarkApi";
 import type { MealSlot, MealRecipe, MealIngredient } from "../types/meals";
 import type { SaveMealPayload } from "../components/Meals/MealModal";
 import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
@@ -160,6 +160,14 @@ export default function MealsView() {
             ingredients,
             meal_recipe_id: data.updateLibrary ? recipeId : undefined,
           });
+          if (data.updateLibrary && recipeId) {
+            await serviceUpdateMealRecipe(conn, {
+              recipe_id: recipeId,
+              name: data.name,
+              ingredients,
+              update_meals: true,
+            });
+          }
         } else if (slotForModal) {
           await serviceAddMeal(conn, {
             name: data.name,
@@ -295,8 +303,25 @@ export default function MealsView() {
     runIfUnlocked("meals", () => doUpdateRecipe(recipeId, data));
   };
 
-  const doUpdateRecipe = (recipeId: string, data: SaveMealPayload) => {
-    if (skydark?.data.connection) { setError("Editing saved library recipes is not supported by the backend yet. Create a new recipe instead."); return; }
+  const doUpdateRecipe = async (recipeId: string, data: SaveMealPayload) => {
+    setError(null);
+    const conn = skydark?.data?.connection;
+    if (conn) {
+      try {
+        await serviceUpdateMealRecipe(conn, {
+          recipe_id: recipeId,
+          name: data.name,
+          ingredients: data.ingredients.map((i) => ({ name: i.name, quantity: i.quantity ?? "", unit: i.unit ?? "" })),
+          update_meals: true,
+        });
+        await skydark?.refetch();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save the recipe. Please retry.");
+        return;
+      }
+      setViewRecipe(null);
+      return;
+    }
     setLocalRecipes((prev) =>
       prev.map((r) =>
         r.id === recipeId ? { ...r, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions } : r

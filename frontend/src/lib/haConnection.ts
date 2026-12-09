@@ -13,6 +13,7 @@
  */
 
 import type { Connection } from "home-assistant-js-websocket";
+import { reloadIfNewBuild } from "./autoReload";
 
 const STANDALONE = import.meta.env.VITE_STANDALONE === "true";
 
@@ -168,6 +169,8 @@ export async function getHAConnection(): Promise<Connection> {
     const conn = await createConnection({ auth });
     conn.addEventListener("ready", () => {
       console.debug("[SkyDark] HA WebSocket connected");
+      // "ready" fires again after a reconnect (e.g. HA restart from deploy.sh).
+      void reloadIfNewBuild();
     });
     conn.addEventListener("disconnected", () => {
       console.debug("[SkyDark] HA WebSocket disconnected");

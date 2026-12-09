@@ -36,6 +36,7 @@ import {
   deleteMeal,
   getMealRecipesWithIngredients,
   deleteMealRecipe,
+  updateMealRecipe,
   addFamilyMember,
   updateFamilyMember,
   deleteFamilyMember,
@@ -184,6 +185,9 @@ function handleMessage(msg) {
             return sendResult({});
           case "add_meal_recipe":
             addMealRecipe(sd.name, sd.ingredients ?? []);
+            return sendResult({});
+          case "update_meal_recipe":
+            updateMealRecipe(sd.recipe_id, sd);
             return sendResult({});
           case "delete_meal_recipe":
             deleteMealRecipe(sd.recipe_id);

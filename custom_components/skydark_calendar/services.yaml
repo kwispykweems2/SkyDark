@@ -477,6 +477,32 @@ delete_meal_recipe:
       selector:
         text:
 
+update_meal_recipe:
+  name: Update meal recipe
+  description: Update a recipe in the library (name and/or ingredients).
+  fields:
+    recipe_id:
+      name: Recipe ID
+      required: true
+      selector:
+        text:
+    name:
+      name: Recipe name
+      description: New name for the recipe
+      selector:
+        text:
+    ingredients:
+      name: Ingredients
+      description: Replacement list of ingredients (each with name, quantity, unit)
+      selector:
+        object:
+    update_meals:
+      name: Update planned meals
+      description: Also update planned meals linked to this recipe
+      default: true
+      selector:
+        boolean:
+
 add_family_member:
   name: Add family member
   description: Add a family profile.

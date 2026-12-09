@@ -558,7 +558,7 @@ export default function MealModal({
                 Cancel
               </button>
               <button type="submit" className="btn-primary flex-1">
-                {isEdit ? "Save" : "Add"}
+                {isEdit || isViewRecipe ? "Save" : "Add"}
               </button>
             </div>
           </form>

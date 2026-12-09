@@ -440,6 +440,18 @@ export async function serviceAddMealRecipe(
   });
 }
 
+export async function serviceUpdateMealRecipe(
+  conn: Connection,
+  data: {
+    recipe_id: string;
+    name?: string;
+    ingredients?: { name: string; quantity?: string; unit?: string }[];
+    update_meals?: boolean;
+  }
+): Promise<unknown> {
+  return callService(conn, DOMAIN, "update_meal_recipe", data);
+}
+
 export async function serviceDeleteMealRecipe(conn: Connection, recipeId: string): Promise<unknown> {
   return callService(conn, DOMAIN, "delete_meal_recipe", { recipe_id: recipeId });
 }

@@ -44,6 +44,7 @@ SERVICE_UPDATE_MEAL = "update_meal"
 SERVICE_DELETE_MEAL = "delete_meal"
 SERVICE_ADD_MEAL_RECIPE = "add_meal_recipe"
 SERVICE_DELETE_MEAL_RECIPE = "delete_meal_recipe"
+SERVICE_UPDATE_MEAL_RECIPE = "update_meal_recipe"
 SERVICE_ADD_FAMILY_MEMBER = "add_family_member"
 SERVICE_UPDATE_FAMILY_MEMBER = "update_family_member"
 SERVICE_DELETE_FAMILY_MEMBER = "delete_family_member"
@@ -74,6 +75,7 @@ SERVICES = (
     SERVICE_DELETE_MEAL,
     SERVICE_ADD_MEAL_RECIPE,
     SERVICE_DELETE_MEAL_RECIPE,
+    SERVICE_UPDATE_MEAL_RECIPE,
     SERVICE_ADD_FAMILY_MEMBER,
     SERVICE_UPDATE_FAMILY_MEMBER,
     SERVICE_DELETE_FAMILY_MEMBER,
@@ -238,6 +240,27 @@ ADD_MEAL_RECIPE_SCHEMA = vol.Schema(
                 )
             ],
         ),
+    },
+    extra=vol.PREVENT_EXTRA,
+)
+
+UPDATE_MEAL_RECIPE_SCHEMA = vol.Schema(
+    {
+        vol.Required("recipe_id"): cv.string,
+        vol.Optional("name"): cv.string,
+        vol.Optional("ingredients"): vol.All(
+            cv.ensure_list,
+            [
+                vol.Schema(
+                    {
+                        vol.Required("name"): cv.string,
+                        vol.Optional("quantity", default=""): cv.string,
+                        vol.Optional("unit", default=""): cv.string,
+                    }
+                )
+            ],
+        ),
+        vol.Optional("update_meals", default=True): cv.boolean,
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -589,6 +612,19 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             ingredients=call.data.get("ingredients", []),
         )
 
+    async def update_meal_recipe(call: ServiceCall) -> None:
+        db = _get_db(hass)
+        await _run_db(
+            hass,
+            partial(
+                db.update_meal_recipe,
+                call.data["recipe_id"],
+                name=call.data.get("name"),
+                ingredients=call.data.get("ingredients"),
+                update_meals=call.data.get("update_meals", True),
+            ),
+        )
+
     async def delete_meal_recipe(call: ServiceCall) -> None:
         db = _get_db(hass)
         await _run_db(hass, db.delete_meal_recipe, call.data["recipe_id"])
@@ -720,6 +756,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         (SERVICE_DELETE_MEAL, delete_meal, DELETE_MEAL_SCHEMA),
         (SERVICE_ADD_MEAL_RECIPE, add_meal_recipe, ADD_MEAL_RECIPE_SCHEMA),
         (SERVICE_DELETE_MEAL_RECIPE, delete_meal_recipe, DELETE_MEAL_RECIPE_SCHEMA),
+        (SERVICE_UPDATE_MEAL_RECIPE, update_meal_recipe, UPDATE_MEAL_RECIPE_SCHEMA),
         (SERVICE_ADD_FAMILY_MEMBER, add_family_member, ADD_FAMILY_MEMBER_SCHEMA),
         (SERVICE_UPDATE_FAMILY_MEMBER, update_family_member, UPDATE_FAMILY_MEMBER_SCHEMA),
         (SERVICE_DELETE_FAMILY_MEMBER, delete_family_member, DELETE_FAMILY_MEMBER_SCHEMA),
