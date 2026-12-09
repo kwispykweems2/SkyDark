@@ -1,45 +1,22 @@
-import { useRef } from "react";
-import { useDrop } from "react-dnd";
-import { MEAL_RECIPE_TYPE } from "./DraggableMealCard";
-import type { MealRecipe } from "../../types/meals";
-
-export interface DropResult {
-  date: string;
-  mealType: string;
-}
+import type { ReactNode } from "react";
+import { dropAttr } from "./useMealDrag";
 
 interface DropTargetMealCellProps {
   date: string;
   mealType: string;
-  onDrop: (recipe: MealRecipe, date: string, mealType: string) => void;
-  children: React.ReactNode;
+  /** From useMealDrag().overState: a drag is over this cell and may ("ok") or may not ("blocked") drop. */
+  over: "ok" | "blocked" | null;
+  children: ReactNode;
 }
 
-export default function DropTargetMealCell({
-  date,
-  mealType,
-  onDrop,
-  children,
-}: DropTargetMealCellProps) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  const [{ isOver }, drop] = useDrop({
-    accept: MEAL_RECIPE_TYPE,
-    drop: (item: { recipe: MealRecipe }) => {
-      onDrop(item.recipe, date, mealType);
-      return { date, mealType } as DropResult;
-    },
-    collect: (monitor) => ({
-      isOver: monitor.isOver(),
-    }),
-  });
-
-  drop(ref);
-
+/** A planner cell that meals can be dropped on (see useMealDrag). */
+export default function DropTargetMealCell({ date, mealType, over, children }: DropTargetMealCellProps) {
   return (
     <div
-      ref={ref}
-      className={`h-full min-h-[60px] ${isOver ? "bg-skydark-accent-bg rounded-card" : ""}`}
+      data-meal-drop={dropAttr(date, mealType)}
+      className={`h-full min-h-[60px] rounded-card ${
+        over === "ok" ? "ring-2 ring-skydark-accent ring-offset-2" : over === "blocked" ? "ring-2 ring-red-400 ring-offset-2" : ""
+      }`}
     >
       {children}
     </div>

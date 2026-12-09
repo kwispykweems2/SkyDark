@@ -1,50 +1,36 @@
-import { useRef } from "react";
-import { useDrag } from "react-dnd";
+import type { CSSProperties, MouseEvent, TouchEvent } from "react";
 import type { MealRecipe } from "../../types/meals";
 import { MealPicture } from "./MealIcons";
 
-export const MEAL_RECIPE_TYPE = "meal-recipe";
+/** Props from useMealDrag().dragSource(...). */
+export interface DragSourceProps {
+  onTouchStart: (e: TouchEvent) => void;
+  onMouseDown: (e: MouseEvent) => void;
+  style: CSSProperties;
+  draggable: boolean;
+}
 
 interface DraggableMealCardProps {
   recipe: MealRecipe;
-  /** Called when card is clicked without dragging (e.g. to view recipe). */
+  /** Called when the card is tapped without dragging (e.g. to view the recipe). */
   onRecipeClick?: (recipe: MealRecipe) => void;
+  dragProps: DragSourceProps;
+  /** True while this card is being dragged. */
+  isDragging?: boolean;
 }
 
-export default function DraggableMealCard({ recipe, onRecipeClick }: DraggableMealCardProps) {
-  const ref = useRef<HTMLDivElement>(null);
-  const justDraggedRef = useRef(false);
-
-  const [{ isDragging }, drag] = useDrag({
-    type: MEAL_RECIPE_TYPE,
-    item: () => ({ recipe }),
-    collect: (monitor) => ({
-      isDragging: monitor.isDragging(),
-    }),
-    end: () => {
-      justDraggedRef.current = true;
-    },
-  });
-
-  drag(ref);
-
-  const handleClick = () => {
-    if (justDraggedRef.current) {
-      justDraggedRef.current = false;
-      return;
-    }
-    onRecipeClick?.(recipe);
-  };
+export default function DraggableMealCard({ recipe, onRecipeClick, dragProps, isDragging }: DraggableMealCardProps) {
+  const handleClick = () => onRecipeClick?.(recipe);
 
   return (
     <div
-      ref={ref}
+      {...dragProps}
       role="button"
       tabIndex={0}
       onClick={handleClick}
       onKeyDown={(e) => e.key === "Enter" && handleClick()}
       className="flex-shrink-0 w-28 rounded-xl border-2 border-gray-200 bg-white shadow-sm overflow-hidden cursor-grab active:cursor-grabbing hover:border-skydark-accent hover:shadow-md transition-all"
-      style={{ opacity: isDragging ? 0.5 : 1 }}
+      style={{ ...dragProps.style, opacity: isDragging ? 0.5 : 1 }}
     >
       <div className="aspect-square w-full bg-gray-100">
         <MealPicture

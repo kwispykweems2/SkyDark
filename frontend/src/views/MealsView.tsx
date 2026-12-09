@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { format, addDays, startOfDay, startOfWeek, parseISO, isToday } from "date-fns";
-import { DndProvider } from "react-dnd";
-import { TouchBackend } from "react-dnd-touch-backend";
 import MealModal from "../components/Meals/MealModal";
 import DraggableMealCard from "../components/Meals/DraggableMealCard";
 import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
+import { useMealDrag, dropAttr } from "../components/Meals/useMealDrag";
+import type { DropCell } from "../components/Meals/useMealDrag";
 import { MealPicture } from "../components/Meals/MealIcons";
 import PinPrompt from "../components/Common/PinPrompt";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
@@ -17,8 +17,10 @@ import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
 
 const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
 const DAYS = 7;
-/** Width of each day column in the planner grid (px). Wider than the screen → the grid scrolls sideways. */
-const DAY_COL_PX = 160;
+/** Day columns visible at once in the planner grid; the rest of the week scrolls sideways. */
+const VISIBLE_DAYS = 5;
+/** Day columns never get narrower than this (px), even on a small screen. */
+const MIN_DAY_COL_PX = 140;
 /** Width of the pinned meal-type column (px). */
 const MEAL_COL_PX = 96;
 const STORAGE_MEALS = "skydark_meals";
@@ -98,6 +100,8 @@ function recipesFromSkydark(rows: SkydarkMealRecipe[]): MealRecipe[] {
 }
 
 /** Marks a day that is a custom version of a library meal. */
+type MealDragPayload = { kind: "recipe"; recipe: MealRecipe } | { kind: "meal"; meal: MealSlot };
+
 /** Meal-type column stays put while the days scroll underneath it. */
 const PINNED_COL = "sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]";
 
@@ -444,15 +448,78 @@ export default function MealsView() {
 
   const weekDates = Array.from({ length: DAYS }, (_, i) => addDays(weekStart, i));
 
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  // ---- Drag and drop: popular meal -> empty slot; planned meal -> another slot (swap if taken) ----
+  const slotAt = (date: string, mealType: string) => meals.find((m) => m.date === date && m.mealType === mealType);
+  const doMoveMeal = async (meal: MealSlot, cell: DropCell) => {
+    setError(null);
+    const other = slotAt(cell.date, cell.mealType);
+    const conn = skydark?.data?.connection;
+    if (conn) {
+      try {
+        await serviceUpdateMeal(conn, { meal_id: meal.id, meal_date: cell.date, meal_type: cell.mealType });
+        if (other && other.id !== meal.id) {
+          await serviceUpdateMeal(conn, { meal_id: other.id, meal_date: meal.date, meal_type: meal.mealType });
+        }
+        await skydark?.refetch();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not move the meal. Please retry.");
+      }
+      return;
+    }
+    setLocalMeals((prev) =>
+      prev.map((m) =>
+        m.id === meal.id
+          ? { ...m, date: cell.date, mealType: cell.mealType }
+          : other && m.id === other.id
+            ? { ...m, date: meal.date, mealType: meal.mealType }
+            : m
+      )
+    );
+  };
+  const { dragSource, overState, ghost, dragging } = useMealDrag<MealDragPayload>({
+    scrollRef: gridScrollRef,
+    canDrop: (p, cell) => {
+      const target = slotAt(cell.date, cell.mealType);
+      if (p.kind === "recipe") return !target; // only onto an empty slot
+      return !(p.meal.date === cell.date && p.meal.mealType === cell.mealType);
+    },
+    onDrop: (p, cell) => {
+      if (p.kind === "recipe") handleDropFromPopular(p.recipe, cell.date, cell.mealType);
+      else runIfUnlocked("meals", () => void doMoveMeal(p.meal, cell));
+    },
+  });
+  const dragLabel = (name: string, seed: string | undefined, imageUrl?: string) => (
+    <>
+      <MealPicture imageUrl={imageUrl} seed={seed} className="w-8 h-8 rounded shrink-0" iconClassName="w-5 h-5" />
+      <span className="truncate">{name}</span>
+    </>
+  );
+  const isDraggedMeal = (slot?: MealSlot) => !!slot && dragging?.kind === "meal" && dragging.meal.id === slot.id;
+
   // Grid scrolls sideways. When the week changes, show today's column if it is in
   // this week, otherwise the first day.
-  const gridScrollRef = useRef<HTMLDivElement>(null);
+  // Size day columns so VISIBLE_DAYS fit next to the meal column; with 7 days that
+  // always leaves something to scroll, whatever the screen width.
+  const [dayColPx, setDayColPx] = useState(160);
+  useEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.clientWidth;
+      if (w > 0) setDayColPx(Math.max(MIN_DAY_COL_PX, Math.floor((w - MEAL_COL_PX) / VISIBLE_DAYS)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     const el = gridScrollRef.current;
     if (!el) return;
     const todayTh = el.querySelector<HTMLElement>("th[data-today]");
     el.scrollLeft = todayTh ? Math.max(0, todayTh.offsetLeft - MEAL_COL_PX) : 0;
-  }, [weekStartStr]);
+  }, [weekStartStr, dayColPx]);
 
   const popularMeals = useMemo((): MealRecipe[] => {
     const useCountByRecipeId: Record<string, number> = {};
@@ -473,7 +540,7 @@ export default function MealsView() {
   }, [meals, recipes]);
 
   return (
-    <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true, delayTouchStart: 250, touchSlop: 12 }}>
+    <>
     <div className="h-full">
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-4">
         <h2 className="text-lg font-semibold">Meals · {format(weekStart, "MMM d")}</h2>
@@ -512,7 +579,8 @@ export default function MealsView() {
             <h3 className="font-semibold mb-2">{format(day, "EEEE, MMM d")}</h3>
             {MEAL_TYPES.map(mealType => {
               const slot = meals.find(m => m.date === date && m.mealType === mealType);
-              return <button key={mealType} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) ? "bg-skydark-accent-bg text-skydark-accent" : ""}`} onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
+              const over = overState(date, mealType);
+              return <button key={mealType} data-meal-drop={dropAttr(date, mealType)} {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) || over === "ok" ? "bg-skydark-accent-bg text-skydark-accent" : over === "blocked" ? "bg-red-50" : ""} ${isDraggedMeal(slot) ? "opacity-50" : ""}`} onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
                 <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
                 <span className="min-w-0 break-words font-medium">{slot?.name || "+ Add meal"}</span>
                 {slot?.isCustom && <CustomBadge />}
@@ -528,13 +596,13 @@ export default function MealsView() {
         style={{ scrollPaddingLeft: MEAL_COL_PX }}
       >
         <table
-          className="table-fixed border-collapse bg-white min-w-full"
-          style={{ width: MEAL_COL_PX + DAYS * DAY_COL_PX }}
+          className="table-fixed border-collapse bg-white"
+          style={{ width: MEAL_COL_PX + DAYS * dayColPx }}
         >
           <colgroup>
             <col style={{ width: MEAL_COL_PX }} />
             {weekDates.map((d) => (
-              <col key={d.toISOString()} style={{ width: DAY_COL_PX }} />
+              <col key={d.toISOString()} style={{ width: dayColPx }} />
             ))}
           </colgroup>
           <thead>
@@ -569,15 +637,16 @@ export default function MealsView() {
                       <DropTargetMealCell
                         date={dateStr}
                         mealType={mealType}
-                        onDrop={handleDropFromPopular}
+                        over={overState(dateStr, mealType)}
                       >
                         <button
                           type="button"
+                          {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})}
                           className={`w-full min-h-[60px] rounded-card border-2 border-dashed hover:border-skydark-accent hover:bg-[#ebf5f9] text-sm hover:text-skydark-accent transition-colors text-left px-2 py-2 flex items-center gap-2 ${
                             isActiveCell(dateStr, mealType)
                               ? "border-skydark-accent bg-[#ebf5f9] text-skydark-accent"
                               : "border-gray-200 bg-white text-skydark-text-secondary"
-                          }`}
+                          } ${isDraggedMeal(slot) ? "opacity-50" : ""}`}
                           onClick={() => (slot ? openEditModal(slot) : openAddModal(dateStr, mealType))}
                         >
                           {slot ? (
@@ -618,7 +687,7 @@ export default function MealsView() {
         Most popular meals
       </h3>
       <p className="text-sm text-skydark-text-secondary mb-2">
-        On a touchscreen, tap a meal slot and choose from your library. On the weekly grid, hold a meal briefly to drag it into a slot.
+        On a touchscreen, tap a meal slot and choose from your library. To drag, hold a meal still for a moment, then move it: drop a popular meal on an empty slot, or move a planned meal to another day (dropping it on another meal swaps the two).
       </p>
       <div className="overflow-x-auto pb-2">
         <div className="flex gap-3 min-w-max">
@@ -627,6 +696,8 @@ export default function MealsView() {
               key={recipe.id}
               recipe={recipe}
               onRecipeClick={() => setViewRecipe(recipe)}
+              dragProps={dragSource({ kind: "recipe", recipe }, dragLabel(recipe.name, recipe.id, recipe.imageUrl))}
+              isDragging={dragging?.kind === "recipe" && dragging.recipe.id === recipe.id}
             />
           ))}
         </div>
@@ -653,8 +724,9 @@ export default function MealsView() {
         onUpdateRecipe={handleUpdateRecipe}
       />
     </div>
+    {ghost}
     <PinPrompt {...pinPromptProps} />
-    </DndProvider>
+    </>
   );
 }
 
