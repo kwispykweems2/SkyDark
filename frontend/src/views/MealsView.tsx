@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { format, addDays, startOfDay } from "date-fns";
+import { format, addDays, startOfDay, startOfWeek, parseISO } from "date-fns";
 import { DndProvider } from "react-dnd";
 import { TouchBackend } from "react-dnd-touch-backend";
 import MealModal from "../components/Meals/MealModal";
@@ -19,6 +19,9 @@ const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
 const DAYS = 7;
 const STORAGE_MEALS = "skydark_meals";
 const STORAGE_RECIPES = "skydark_recipes";
+const STORAGE_WEEK_MODE = "skydark_meals_week_mode";
+/** "rolling" = 7 days starting today; "calendar" = Sunday–Saturday week. */
+type WeekMode = "rolling" | "calendar";
 
 function loadMeals(): MealSlot[] {
   try {
@@ -105,9 +108,22 @@ function CustomBadge() {
 export default function MealsView() {
   const skydark = useSkydarkDataContext();
   const { runIfUnlocked, pinPromptProps } = usePinGate();
-  const [weekStart, setWeekStart] = useState(() => startOfDay(new Date()));
+  const [weekMode, setWeekMode] = useState<WeekMode>(() => {
+    try { return localStorage.getItem(STORAGE_WEEK_MODE) === "calendar" ? "calendar" : "rolling"; } catch { return "rolling"; }
+  });
+  useEffect(() => { try { localStorage.setItem(STORAGE_WEEK_MODE, weekMode); } catch { /* ignore */ } }, [weekMode]);
+  /** Weeks forward (+) or back (-) from the current week. */
+  const [weekOffset, setWeekOffset] = useState(0);
+  // Recomputed each render so the grid follows the date after midnight.
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  const weekStartStr = useMemo(() => {
+    const today = startOfDay(parseISO(todayStr));
+    const base = weekMode === "calendar" ? startOfWeek(today, { weekStartsOn: 0 }) : today;
+    return format(addDays(base, weekOffset * 7), "yyyy-MM-dd");
+  }, [todayStr, weekMode, weekOffset]);
+  const weekStart = useMemo(() => parseISO(weekStartStr), [weekStartStr]);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { void skydark?.refetchMeals(format(weekStart, "yyyy-MM-dd"), format(addDays(weekStart, 6), "yyyy-MM-dd")); }, [weekStart, skydark?.refetchMeals]);
+  useEffect(() => { void skydark?.refetchMeals(weekStartStr, format(addDays(parseISO(weekStartStr), 6), "yyyy-MM-dd")); }, [weekStartStr, skydark?.refetchMeals]);
   const [localMeals, setLocalMeals] = useState<MealSlot[]>(loadMeals);
   const [localRecipes, setLocalRecipes] = useState<MealRecipe[]>(loadRecipes);
 
@@ -442,9 +458,41 @@ export default function MealsView() {
   return (
     <DndProvider backend={TouchBackend} options={{ enableMouseEvents: true, delayTouchStart: 250, touchSlop: 12 }}>
     <div className="h-full">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-4">
         <h2 className="text-lg font-semibold">Meals · {format(weekStart, "MMM d")}</h2>
-        <div className="flex gap-1"><button className="btn-icon" aria-label="Previous meal week" onClick={() => setWeekStart(d => addDays(d,-7))}>‹</button><button className="btn-ghost" onClick={() => setWeekStart(startOfDay(new Date()))}>This week</button><button className="btn-icon" aria-label="Next meal week" onClick={() => setWeekStart(d => addDays(d,7))}>›</button></div>
+        <div className="flex items-center gap-1">
+          <button className="btn-icon w-12 h-12" aria-label="Previous meal week" onClick={() => setWeekOffset((o) => o - 1)}>
+            <ChevronIcon direction="left" />
+          </button>
+          <button
+            className="btn-ghost min-w-[11rem] gap-1.5"
+            onClick={() => {
+              // Away from the current week: jump back to it. On the current week: switch view.
+              if (weekOffset !== 0) setWeekOffset(0);
+              else setWeekMode((m) => (m === "rolling" ? "calendar" : "rolling"));
+            }}
+            title={
+              weekOffset !== 0
+                ? "Go back to the current week"
+                : weekMode === "rolling"
+                  ? "Showing 7 days from today. Tap to show Sunday–Saturday."
+                  : "Showing Sunday–Saturday. Tap to show 7 days from today."
+            }
+          >
+            {weekOffset !== 0 ? (
+              weekMode === "rolling" ? "Back to today" : "Back to this week"
+            ) : (
+              <>
+                {weekMode === "rolling" ? "Next 7 days" : "This week (Sun–Sat)"}
+                <SwapIcon />
+              </>
+            )}
+          </button>
+          <button className="btn-icon w-12 h-12" aria-label="Next meal week" onClick={() => setWeekOffset((o) => o + 1)}>
+            <ChevronIcon direction="right" />
+          </button>
+        </div>
+        <div />
       </div>
       {error && <p role="alert" className="p-3 mb-3 rounded-xl bg-red-50 text-red-700">{error}</p>}
       <div className="md:hidden space-y-4">
@@ -468,7 +516,7 @@ export default function MealsView() {
         <table className="w-full border-collapse bg-white rounded-card shadow-skydark overflow-hidden min-w-[600px]">
           <thead>
             <tr className="bg-skydark-bg border-b border-gray-200">
-              <th className="text-left p-3 text-skydark-text-secondary font-medium w-24">Meal</th>
+              <th className="p-3 w-24" aria-label="Meal" />
               {weekDates.map((d) => (
                 <th
                   key={d.toISOString()}
@@ -581,5 +629,22 @@ export default function MealsView() {
     </div>
     <PinPrompt {...pinPromptProps} />
     </DndProvider>
+  );
+}
+
+function ChevronIcon({ direction }: { direction: "left" | "right" }) {
+  return (
+    <svg className="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={direction === "left" ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} />
+    </svg>
+  );
+}
+
+/** Small "switch" arrows shown on the week button when tapping it toggles the view. */
+function SwapIcon() {
+  return (
+    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M4 8h13l-3-3M20 16H7l3 3" />
+    </svg>
   );
 }
