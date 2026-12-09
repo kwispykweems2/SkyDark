@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo, useRef } from "react";
-import { format, addDays, startOfDay, startOfWeek, parseISO, isToday } from "date-fns";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
+import { format, addDays, startOfWeek, parseISO, isToday, differenceInCalendarDays } from "date-fns";
 import MealModal from "../components/Meals/MealModal";
 import DraggableMealCard from "../components/Meals/DraggableMealCard";
 import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
@@ -17,10 +17,32 @@ import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
 
 const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
 const DAYS = 7;
-/** Day columns visible at once in the planner grid; the rest of the week scrolls sideways. */
-const VISIBLE_DAYS = 5;
+/** Day columns visible at once in the planner grid; the grid scrolls continuously through the days. */
+const VISIBLE_DAYS = 7;
 /** Day columns never get narrower than this (px), even on a small screen. */
-const MIN_DAY_COL_PX = 140;
+const MIN_DAY_COL_PX = 110;
+/** Days kept loaded beyond each visible edge of the grid. */
+const BUFFER_DAYS = 14;
+/** Most days kept in the grid at once (older ones on the far side are dropped). */
+const MAX_RANGE_DAYS = 63;
+const ymd = (d: Date) => format(d, "yyyy-MM-dd");
+const sundayOf = (d: Date) => startOfWeek(d, { weekStartsOn: 0 });
+/** Range of days rendered in the grid. Always starts on a Sunday and holds whole weeks. */
+interface DayRange { start: string; days: number; }
+/** Smallest Sunday-aligned range covering [from - BUFFER, to + BUFFER] that also keeps as much of `r` as MAX allows. */
+function ensureRange(r: DayRange, from: string, to: string): DayRange {
+  const needStart = sundayOf(addDays(parseISO(from), -BUFFER_DAYS));
+  const needEnd = addDays(sundayOf(addDays(parseISO(to), BUFFER_DAYS)), 6);
+  const curStart = parseISO(r.start);
+  const curEnd = addDays(curStart, r.days - 1);
+  let start = needStart < curStart ? needStart : curStart;
+  let end = needEnd > curEnd ? needEnd : curEnd;
+  if (differenceInCalendarDays(end, start) + 1 > MAX_RANGE_DAYS) {
+    start = needStart;
+    end = needEnd;
+  }
+  return { start: ymd(start), days: differenceInCalendarDays(end, start) + 1 };
+}
 /** Width of the pinned meal-type column (px). */
 const MEAL_COL_PX = 96;
 const STORAGE_MEALS = "skydark_meals";
@@ -123,18 +145,25 @@ export default function MealsView() {
     try { return localStorage.getItem(STORAGE_WEEK_MODE) === "calendar" ? "calendar" : "rolling"; } catch { return "rolling"; }
   });
   useEffect(() => { try { localStorage.setItem(STORAGE_WEEK_MODE, weekMode); } catch { /* ignore */ } }, [weekMode]);
-  /** Weeks forward (+) or back (-) from the current week. */
-  const [weekOffset, setWeekOffset] = useState(0);
   // Recomputed each render so the grid follows the date after midnight.
-  const todayStr = format(new Date(), "yyyy-MM-dd");
-  const weekStartStr = useMemo(() => {
-    const today = startOfDay(parseISO(todayStr));
-    const base = weekMode === "calendar" ? startOfWeek(today, { weekStartsOn: 0 }) : today;
-    return format(addDays(base, weekOffset * 7), "yyyy-MM-dd");
-  }, [todayStr, weekMode, weekOffset]);
-  const weekStart = useMemo(() => parseISO(weekStartStr), [weekStartStr]);
+  const todayStr = ymd(new Date());
+  /** "Home" position: today (Next 7 days) or this week's Sunday (Sun–Sat). */
+  const anchorFor = useCallback(
+    (mode: WeekMode) => (mode === "calendar" ? ymd(sundayOf(parseISO(todayStr))) : todayStr),
+    [todayStr]
+  );
+  const anchorStr = anchorFor(weekMode);
+  /** Days rendered in the grid, and the first day visible on its left. */
+  const [range, setRange] = useState<DayRange>(() => ensureRange({ start: ymd(sundayOf(new Date())), days: 7 }, anchorStr, anchorStr));
+  const [leftDay, setLeftDay] = useState(anchorStr);
+  const weekStart = useMemo(() => parseISO(leftDay), [leftDay]);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { void skydark?.refetchMeals(weekStartStr, format(addDays(parseISO(weekStartStr), 6), "yyyy-MM-dd")); }, [weekStartStr, skydark?.refetchMeals]);
+  const rangeEnd = ymd(addDays(parseISO(range.start), range.days - 1));
+  useEffect(() => {
+    // Short delay so fast scrolling doesn't send a request for every week passed.
+    const t = window.setTimeout(() => void skydark?.refetchMeals(range.start, rangeEnd), 250);
+    return () => window.clearTimeout(t);
+  }, [range.start, rangeEnd, skydark?.refetchMeals]);
   const [localMeals, setLocalMeals] = useState<MealSlot[]>(loadMeals);
   const [localRecipes, setLocalRecipes] = useState<MealRecipe[]>(loadRecipes);
 
@@ -446,11 +475,23 @@ export default function MealsView() {
     setLocalMeals((prev) => [...prev, { id, date, mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id, isCustom: false }]);
   };
 
-  const weekDates = Array.from({ length: DAYS }, (_, i) => addDays(weekStart, i));
+  const weekDates = Array.from({ length: DAYS }, (_, i) => addDays(weekStart, i)); // narrow (list) layout
+  const rangeDates = useMemo(
+    () => Array.from({ length: range.days }, (_, i) => addDays(parseISO(range.start), i)),
+    [range.start, range.days]
+  );
+  const slotMap = useMemo(() => {
+    const m = new Map<string, MealSlot>();
+    for (const meal of meals) {
+      const k = `${meal.date}|${meal.mealType}`;
+      if (!m.has(k)) m.set(k, meal);
+    }
+    return m;
+  }, [meals]);
 
   const gridScrollRef = useRef<HTMLDivElement>(null);
   // ---- Drag and drop: popular meal -> empty slot; planned meal -> another slot (swap if taken) ----
-  const slotAt = (date: string, mealType: string) => meals.find((m) => m.date === date && m.mealType === mealType);
+  const slotAt = (date: string, mealType: string) => slotMap.get(`${date}|${mealType}`);
   const doMoveMeal = async (meal: MealSlot, cell: DropCell) => {
     setError(null);
     const other = slotAt(cell.date, cell.mealType);
@@ -497,10 +538,8 @@ export default function MealsView() {
   );
   const isDraggedMeal = (slot?: MealSlot) => !!slot && dragging?.kind === "meal" && dragging.meal.id === slot.id;
 
-  // Grid scrolls sideways. When the week changes, show today's column if it is in
-  // this week, otherwise the first day.
-  // Size day columns so VISIBLE_DAYS fit next to the meal column; with 7 days that
-  // always leaves something to scroll, whatever the screen width.
+  // ---- Continuous sideways scrolling of the grid ----
+  // Day columns are sized so VISIBLE_DAYS fit next to the meal column.
   const [dayColPx, setDayColPx] = useState(160);
   useEffect(() => {
     const el = gridScrollRef.current;
@@ -514,37 +553,125 @@ export default function MealsView() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // Snap to the nearest day edge once scrolling settles. Done in code because the kiosk
-  // browser's CSS scroll snapping picks the last edge crossed instead of the nearest.
+
+  const rangeRef = useRef(range);
+  rangeRef.current = range;
+  const modeRef = useRef(weekMode);
+  modeRef.current = weekMode;
+  const colRef = useRef(dayColPx);
+  colRef.current = dayColPx;
+  const leftDayRef = useRef(leftDay);
+  leftDayRef.current = leftDay;
+  /** Scroll position work to do right after the next render (DOM already has the new columns). */
+  const pendingJump = useRef<{ date: string; smooth: boolean } | null>(null);
+  const pendingShiftDays = useRef(0);
+  const extending = useRef(false);
+  const autoScrolling = useRef(false);
+  const [jumpSeq, setJumpSeq] = useState(0);
+
+  /** Scroll the grid so `date` is the first visible column (loading days around it as needed). */
+  const jumpTo = useCallback((date: string, smooth: boolean) => {
+    setRange((r) => ensureRange(r, date, ymd(addDays(parseISO(date), VISIBLE_DAYS - 1))));
+    pendingJump.current = { date, smooth };
+    setLeftDay(date);
+    setJumpSeq((n) => n + 1);
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = gridScrollRef.current;
+    extending.current = false;
+    if (!el) return;
+    const col = colRef.current;
+    if (pendingJump.current) {
+      const { date, smooth } = pendingJump.current;
+      pendingJump.current = null;
+      pendingShiftDays.current = 0;
+      const left = differenceInCalendarDays(parseISO(date), parseISO(range.start)) * col;
+      if (el.clientWidth > 0) {
+        autoScrolling.current = smooth;
+        el.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+      }
+    } else if (pendingShiftDays.current) {
+      // Days were added or dropped on the left: keep the same days on screen.
+      el.scrollLeft += pendingShiftDays.current * col;
+      pendingShiftDays.current = 0;
+    }
+  }, [range, jumpSeq, dayColPx]);
+
+  // Start at "home", and keep the same first day when the column width changes.
+  useEffect(() => {
+    jumpTo(leftDayRef.current, false);
+  }, [dayColPx, jumpTo]);
+
   useEffect(() => {
     const el = gridScrollRef.current;
     if (!el) return;
     let pointerDown = false;
     let timer = 0;
+
+    /** Add a week on a side when the visible days get close to that end of the range. */
+    const extendIfNeeded = () => {
+      if (extending.current || autoScrolling.current || el.clientWidth === 0) return;
+      const col = colRef.current;
+      const r = rangeRef.current;
+      const firstVisible = el.scrollLeft / col;
+      const lastVisible = (el.scrollLeft + el.clientWidth - MEAL_COL_PX) / col;
+      if (firstVisible < BUFFER_DAYS / 2) {
+        extending.current = true;
+        const days = r.days + 7 > MAX_RANGE_DAYS ? r.days : r.days + 7; // drop a week on the right if full
+        pendingShiftDays.current += 7;
+        setRange({ start: ymd(addDays(parseISO(r.start), -7)), days });
+      } else if (r.days - lastVisible < BUFFER_DAYS / 2) {
+        extending.current = true;
+        if (r.days + 7 > MAX_RANGE_DAYS) {
+          pendingShiftDays.current -= 7; // drop a week on the left
+          setRange({ start: ymd(addDays(parseISO(r.start), 7)), days: r.days });
+        } else {
+          setRange({ start: r.start, days: r.days + 7 });
+        }
+      }
+    };
+
+    /** Snap to the nearest day (Next 7 days) or nearest Sunday (Sun–Sat). */
     const snap = () => {
-      if (pointerDown) return;
+      const col = colRef.current;
+      const unit = modeRef.current === "calendar" ? 7 : 1; // range starts on a Sunday
       const max = el.scrollWidth - el.clientWidth;
       if (max <= 0) return;
       const cur = el.scrollLeft;
-      let target = Math.round(cur / dayColPx) * dayColPx;
-      if (Math.abs(max - cur) < Math.abs(target - cur)) target = max; // the very end counts as an edge too
-      target = Math.min(max, Math.max(0, target));
-      if (Math.abs(target - cur) >= 1) el.scrollTo({ left: target, behavior: "smooth" });
+      const target = Math.min(max, Math.max(0, Math.round(cur / (col * unit)) * unit * col));
+      if (Math.abs(target - cur) >= 1) {
+        autoScrolling.current = true;
+        el.scrollTo({ left: target, behavior: "smooth" });
+      }
     };
-    const schedule = () => {
+
+    const settled = () => {
+      autoScrolling.current = false;
+      if (pointerDown) return;
+      extendIfNeeded();
+      snap();
+    };
+    const onScroll = () => {
+      const col = colRef.current;
+      const idx = Math.round(el.scrollLeft / col);
+      setLeftDay(ymd(addDays(parseISO(rangeRef.current.start), idx)));
+      extendIfNeeded();
       window.clearTimeout(timer);
-      timer = window.setTimeout(snap, 150); // after the last scroll event (incl. fling momentum)
+      timer = window.setTimeout(settled, 150); // after the last scroll event (incl. fling momentum)
     };
     const down = () => {
       pointerDown = true;
+      autoScrolling.current = false;
       window.clearTimeout(timer);
     };
     const up = () => {
       if (!pointerDown) return;
       pointerDown = false;
-      schedule();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(settled, 150);
     };
-    el.addEventListener("scroll", schedule, { passive: true });
+    el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("touchstart", down, { passive: true });
     el.addEventListener("mousedown", down);
     window.addEventListener("touchend", up);
@@ -552,20 +679,16 @@ export default function MealsView() {
     window.addEventListener("mouseup", up);
     return () => {
       window.clearTimeout(timer);
-      el.removeEventListener("scroll", schedule);
+      el.removeEventListener("scroll", onScroll);
       el.removeEventListener("touchstart", down);
       el.removeEventListener("mousedown", down);
       window.removeEventListener("touchend", up);
       window.removeEventListener("touchcancel", up);
       window.removeEventListener("mouseup", up);
     };
-  }, [dayColPx]);
-  useEffect(() => {
-    const el = gridScrollRef.current;
-    if (!el) return;
-    const todayTh = el.querySelector<HTMLElement>("th[data-today]");
-    el.scrollLeft = todayTh ? Math.max(0, todayTh.offsetLeft - MEAL_COL_PX) : 0;
-  }, [weekStartStr, dayColPx]);
+  }, []);
+
+  const atHome = leftDay === anchorStr;
 
   const popularMeals = useMemo((): MealRecipe[] => {
     const useCountByRecipeId: Record<string, number> = {};
@@ -591,18 +714,22 @@ export default function MealsView() {
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-4">
         <h2 className="text-lg font-semibold">Meals · {format(weekStart, "MMM d")}</h2>
         <div className="flex items-center gap-1">
-          <button className="btn-icon w-12 h-12" aria-label="Previous meal week" onClick={() => setWeekOffset((o) => o - 1)}>
+          <button className="btn-icon w-12 h-12" aria-label="Previous meal week" onClick={() => jumpTo(ymd(addDays(parseISO(leftDay), -7)), true)}>
             <ChevronIcon direction="left" />
           </button>
           <button
             className="btn-ghost min-w-[11rem] gap-1.5"
             onClick={() => {
-              // Away from the current week: jump back to it. On the current week: switch view.
-              if (weekOffset !== 0) setWeekOffset(0);
-              else setWeekMode((m) => (m === "rolling" ? "calendar" : "rolling"));
+              // Away from home: go back to it. At home: switch view (and go to the new home).
+              if (!atHome) jumpTo(anchorStr, true);
+              else {
+                const next: WeekMode = weekMode === "rolling" ? "calendar" : "rolling";
+                setWeekMode(next);
+                jumpTo(anchorFor(next), true);
+              }
             }}
           >
-            {weekOffset !== 0 ? (
+            {!atHome ? (
               weekMode === "rolling" ? "Back to today" : "Back to this week"
             ) : (
               <>
@@ -611,7 +738,7 @@ export default function MealsView() {
               </>
             )}
           </button>
-          <button className="btn-icon w-12 h-12" aria-label="Next meal week" onClick={() => setWeekOffset((o) => o + 1)}>
+          <button className="btn-icon w-12 h-12" aria-label="Next meal week" onClick={() => jumpTo(ymd(addDays(parseISO(leftDay), 7)), true)}>
             <ChevronIcon direction="right" />
           </button>
         </div>
@@ -624,10 +751,18 @@ export default function MealsView() {
           return <section key={date} className="bg-white rounded-xl border border-gray-200 p-3">
             <h3 className="font-semibold mb-2">{format(day, "EEEE, MMM d")}</h3>
             {MEAL_TYPES.map(mealType => {
-              const slot = meals.find(m => m.date === date && m.mealType === mealType);
+              const slot = slotAt(date, mealType);
               const over = overState(date, mealType);
               return <button key={mealType} data-meal-drop={dropAttr(date, mealType)} {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) || over === "ok" ? "bg-skydark-accent-bg text-skydark-accent" : over === "blocked" ? "bg-red-50" : ""} ${isDraggedMeal(slot) ? "opacity-50" : ""}`} onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
                 <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
+                {slot && (
+                  <MealPicture
+                    imageUrl={slot.imageUrl}
+                    seed={slot.recipeId ?? slot.id}
+                    className="w-8 h-8 rounded shrink-0"
+                    iconClassName="w-5 h-5"
+                  />
+                )}
                 <span className="min-w-0 break-words font-medium">{slot?.name || "+ Add meal"}</span>
                 {slot?.isCustom && <CustomBadge />}
               </button>;
@@ -642,20 +777,20 @@ export default function MealsView() {
       >
         <table
           className="table-fixed border-collapse bg-white"
-          style={{ width: MEAL_COL_PX + DAYS * dayColPx }}
+          style={{ width: MEAL_COL_PX + range.days * dayColPx }}
         >
           <colgroup>
             <col style={{ width: MEAL_COL_PX }} />
-            {weekDates.map((d) => (
-              <col key={d.toISOString()} style={{ width: dayColPx }} />
+            {rangeDates.map((d) => (
+              <col key={ymd(d)} style={{ width: dayColPx }} />
             ))}
           </colgroup>
           <thead>
             <tr className="bg-skydark-bg border-b border-gray-200">
               <th className={`p-3 bg-skydark-bg ${PINNED_COL}`} aria-label="Meal" />
-              {weekDates.map((d) => (
+              {rangeDates.map((d) => (
                 <th
-                  key={d.toISOString()}
+                  key={ymd(d)}
                   data-today={isToday(d) ? "" : undefined}
                   className={`px-2 py-3 text-center text-sm font-semibold ${isToday(d) ? "bg-red-100 text-red-700" : "text-skydark-text"}`}
                 >
@@ -672,11 +807,9 @@ export default function MealsView() {
             {MEAL_TYPES.map((mealType) => (
               <tr key={mealType} className="border-b border-gray-100 hover:bg-gray-50">
                 <td className={`p-3 bg-white text-skydark-text font-medium ${PINNED_COL}`}>{mealType}</td>
-                {weekDates.map((d) => {
+                {rangeDates.map((d) => {
                   const dateStr = format(d, "yyyy-MM-dd");
-                  const slot = meals.find(
-                    (m) => m.date === dateStr && m.mealType === mealType
-                  );
+                  const slot = slotAt(dateStr, mealType);
                   return (
                     <td key={dateStr + mealType} className={`p-2 align-top ${isToday(d) ? "bg-red-100" : ""}`}>
                       <DropTargetMealCell

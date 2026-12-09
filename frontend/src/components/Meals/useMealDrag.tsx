@@ -7,7 +7,8 @@
  *    swipe, so the grid and the popular row still scroll when you swipe on a meal.
  *  - Mouse: press and move a few pixels.
  *  - Drop targets are elements with data-meal-drop="<yyyy-MM-dd>|<meal type>".
- *  - While dragging near the left/right edge of the scrolling grid, it scrolls.
+ *  - While dragging near the left/right edge of the scrolling grid, it scrolls; near the
+ *    top/bottom of the page's scrolling area, the page scrolls.
  *  - The click that a drop would otherwise cause is swallowed.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,6 +23,20 @@ const MAX_SCROLL_STEP = 14;
 export interface DropCell {
   date: string;
   mealType: string;
+}
+
+/** Nearest ancestor that scrolls vertically (falls back to the document). */
+function verticalScroller(from: HTMLElement | null): HTMLElement | null {
+  for (let n = from?.parentElement ?? null; n; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight + 1) return n;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+}
+
+/** Scroll step for a pointer `dist` px inside an edge zone (0 = outside). */
+function edgeStep(dist: number): number {
+  return dist > 0 ? Math.ceil((Math.min(dist, EDGE_PX) / EDGE_PX) * MAX_SCROLL_STEP) : 0;
 }
 
 export function dropAttr(date: string, mealType: string): string {
@@ -50,11 +65,12 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
   optsRef.current = { canDrop, onDrop, scrollRef };
   const lastTouchAt = useRef(0);
   const cleanupRef = useRef<(() => void) | null>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => cleanupRef.current?.(), []);
 
   const begin = useCallback(
-    (kind: "touch" | "mouse", startX: number, startY: number, payload: P, label: ReactNode) => {
+    (kind: "touch" | "mouse", startX: number, startY: number, payload: P, label: ReactNode, source: HTMLElement | null) => {
       cleanupRef.current?.();
       let active = false;
       let finished = false;
@@ -64,6 +80,8 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
       let overOk = false;
       let raf = 0;
       let holdTimer = 0;
+      let published = "";
+      const vScroller = verticalScroller(source);
 
       const hitTest = () => {
         const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-meal-drop]");
@@ -77,23 +95,51 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
           overOk = false;
         }
       };
-      const publish = () => setDrag({ payload, label, x, y, over, overOk });
+      // Move the floating copy directly; re-render only when the cell under it changes
+      // (re-rendering the whole planner on every finger move is too slow on the Pi).
+      const publish = () => {
+        const g = ghostRef.current;
+        if (g) {
+          g.style.left = `${x}px`;
+          g.style.top = `${y - 56}px`;
+        }
+        const key = `${over ? dropAttr(over.date, over.mealType) : ""}/${overOk}`;
+        if (key !== published || !g) {
+          published = key;
+          setDrag({ payload, label, x, y, over, overOk });
+        }
+      };
 
       const autoScroll = () => {
         if (!active || finished) return;
+        let moved = false;
         const el = optsRef.current.scrollRef?.current;
-        if (el) {
+        if (el && el.clientWidth > 0) {
           const r = el.getBoundingClientRect();
           if (y >= r.top && y <= r.bottom) {
-            let step = 0;
-            if (x < r.left + EDGE_PX) step = -Math.ceil(((r.left + EDGE_PX - x) / EDGE_PX) * MAX_SCROLL_STEP);
-            else if (x > r.right - EDGE_PX) step = Math.ceil(((x - (r.right - EDGE_PX)) / EDGE_PX) * MAX_SCROLL_STEP);
+            const step = edgeStep(r.left + EDGE_PX - x) ? -edgeStep(r.left + EDGE_PX - x) : edgeStep(x - (r.right - EDGE_PX));
             if (step) {
               el.scrollLeft += step;
-              hitTest();
-              publish();
+              moved = true;
             }
           }
+        }
+        if (vScroller) {
+          const isDoc = vScroller === document.scrollingElement || vScroller === document.documentElement;
+          const r = isDoc ? { top: 0, bottom: window.innerHeight } : vScroller.getBoundingClientRect();
+          const top = Math.max(0, r.top);
+          const bottom = Math.min(window.innerHeight, r.bottom);
+          const up = edgeStep(top + EDGE_PX - y);
+          const step = up ? -up : edgeStep(y - (bottom - EDGE_PX));
+          if (step) {
+            const before = vScroller.scrollTop;
+            vScroller.scrollTop += step;
+            if (vScroller.scrollTop !== before) moved = true;
+          }
+        }
+        if (moved) {
+          hitTest();
+          publish();
         }
         raf = requestAnimationFrame(autoScroll);
       };
@@ -203,12 +249,12 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
         if (e.touches.length !== 1) return;
         lastTouchAt.current = Date.now();
         const t = e.touches[0];
-        begin("touch", t.clientX, t.clientY, payload, label);
+        begin("touch", t.clientX, t.clientY, payload, label, e.currentTarget as HTMLElement);
       },
       onMouseDown: (e: ReactMouseEvent) => {
         if (e.button !== 0) return;
         if (Date.now() - lastTouchAt.current < 1500) return; // emulated mouse from a touch
-        begin("mouse", e.clientX, e.clientY, payload, label);
+        begin("mouse", e.clientX, e.clientY, payload, label, e.currentTarget as HTMLElement);
       },
       style: { WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" } as CSSProperties,
       draggable: false,
@@ -224,6 +270,7 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
 
   const ghost = drag ? (
     <div
+      ref={ghostRef}
       className="fixed z-[60] pointer-events-none -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-skydark-accent bg-white shadow-skydark-modal px-3 py-2 text-sm font-medium text-skydark-text max-w-[12rem] flex items-center gap-2 opacity-95"
       style={{ left: drag.x, top: drag.y - 56 }}
     >
