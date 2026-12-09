@@ -100,7 +100,8 @@ CREATE INDEX IF NOT EXISTS idx_list_items_list ON list_items(list_id);
 CREATE TABLE IF NOT EXISTS meal_recipes (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  created_at TEXT
+  created_at TEXT,
+  instructions TEXT
 );
 
 CREATE TABLE IF NOT EXISTS meal_ingredients (
@@ -121,6 +122,8 @@ CREATE TABLE IF NOT EXISTS meals (
   meal_type TEXT NOT NULL,
   created_at TEXT,
   meal_recipe_id TEXT,
+  instructions TEXT,
+  is_custom INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (meal_recipe_id) REFERENCES meal_recipes(id)
 );
 
@@ -311,6 +314,14 @@ class SkydarkDatabase:
                 conn.execute("ALTER TABLE lists ADD COLUMN list_type TEXT DEFAULT 'general'")
             if not self._column_exists(conn, "meals", "meal_recipe_id"):
                 conn.execute("ALTER TABLE meals ADD COLUMN meal_recipe_id TEXT")
+            if not self._column_exists(conn, "meals", "instructions"):
+                conn.execute("ALTER TABLE meals ADD COLUMN instructions TEXT")
+            if not self._column_exists(conn, "meal_recipes", "instructions"):
+                conn.execute("ALTER TABLE meal_recipes ADD COLUMN instructions TEXT")
+            if not self._column_exists(conn, "meals", "is_custom"):
+                # Planned meals used to copy library details; switch them to links.
+                conn.execute("ALTER TABLE meals ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0")
+                self._migrate_meals_to_links(conn)
             if not self._column_exists(conn, "events", "sync_push_targets"):
                 conn.execute("ALTER TABLE events ADD COLUMN sync_push_targets TEXT")
             if not self._column_exists(conn, "points_log", "completion_date"):
@@ -926,7 +937,143 @@ class SkydarkDatabase:
             conn.execute("DELETE FROM list_items WHERE id = ?", (item_id,))
 
     # Meals
+    # ------------------------------------------------------------------
+    # Planned meals
+    #
+    # A planned meal is one of three kinds:
+    #   * linked:  meal_recipe_id set, is_custom = 0. Name, ingredients and
+    #              instructions come from the library recipe (nothing copied).
+    #   * custom:  meal_recipe_id set, is_custom = 1. The day keeps its own
+    #              details; the pointer is kept so the UI can compare it with
+    #              the library meal it came from.
+    #   * one-off: no meal_recipe_id. The day keeps its own details.
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _norm_ingredients(ingredients: Any) -> list[dict]:
+        if isinstance(ingredients, str):
+            parsed = _parse_ingredients(ingredients)
+            ingredients = parsed if isinstance(parsed, list) else []
+        out: list[dict] = []
+        for ing in ingredients or []:
+            if not isinstance(ing, dict):
+                continue
+            name = str(ing.get("name") or "").strip()
+            if not name:
+                continue
+            out.append(
+                {
+                    "name": name,
+                    "quantity": str(ing.get("quantity") or "").strip(),
+                    "unit": str(ing.get("unit") or "").strip(),
+                }
+            )
+        return out
+
+    @classmethod
+    def _details_equal(cls, a: dict, b: dict) -> bool:
+        """Compare two {name, ingredients, instructions} dicts, ignoring order/case of names."""
+
+        def key(d: dict) -> tuple:
+            ings = sorted(
+                (i["name"].lower(), i["quantity"], i["unit"])
+                for i in cls._norm_ingredients(d.get("ingredients"))
+            )
+            return (
+                str(d.get("name") or "").strip(),
+                str(d.get("instructions") or "").strip(),
+                tuple(ings),
+            )
+
+        return key(a) == key(b)
+
+    def _recipes_by_id(self, conn: sqlite3.Connection, ids: set[str]) -> dict[str, dict]:
+        ids = {i for i in ids if i}
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        recipes = {
+            row["id"]: {
+                "id": row["id"],
+                "name": row["name"],
+                "instructions": row["instructions"],
+                "ingredients": [],
+            }
+            for row in conn.execute(
+                f"SELECT id, name, instructions FROM meal_recipes WHERE id IN ({marks})",
+                tuple(ids),
+            ).fetchall()
+        }
+        for row in conn.execute(
+            f"SELECT recipe_id, name, quantity, unit FROM meal_ingredients WHERE recipe_id IN ({marks}) ORDER BY rowid",
+            tuple(ids),
+        ).fetchall():
+            if row["recipe_id"] in recipes:
+                recipes[row["recipe_id"]]["ingredients"].append(
+                    {"name": row["name"], "quantity": row["quantity"] or "", "unit": row["unit"] or ""}
+                )
+        return recipes
+
+    def _meal_details(self, row: dict) -> dict:
+        return {
+            "name": row.get("name") or "",
+            "ingredients": self._norm_ingredients(row.get("ingredients")),
+            "instructions": row.get("instructions"),
+        }
+
+    def _store_meal_as_linked(self, conn: sqlite3.Connection, meal_id: str) -> None:
+        conn.execute(
+            "UPDATE meals SET name = '', ingredients = NULL, instructions = NULL, is_custom = 0 WHERE id = ?",
+            (meal_id,),
+        )
+
+    def _store_meal_details(
+        self, conn: sqlite3.Connection, meal_id: str, details: dict, is_custom: bool
+    ) -> None:
+        conn.execute(
+            "UPDATE meals SET name = ?, ingredients = ?, instructions = ?, is_custom = ? WHERE id = ?",
+            (
+                details["name"],
+                json.dumps(self._norm_ingredients(details.get("ingredients"))),
+                details.get("instructions"),
+                1 if is_custom else 0,
+                meal_id,
+            ),
+        )
+
+    def _relink_matching_custom_meals(self, conn: sqlite3.Connection, recipe_id: str) -> None:
+        """Turn custom copies that now match their library meal back into links."""
+        recipe = self._recipes_by_id(conn, {recipe_id}).get(recipe_id)
+        if recipe is None:
+            return
+        rows = conn.execute(
+            "SELECT * FROM meals WHERE meal_recipe_id = ? AND is_custom = 1", (recipe_id,)
+        ).fetchall()
+        for row in rows:
+            if self._details_equal(self._meal_details(dict(row)), recipe):
+                self._store_meal_as_linked(conn, row["id"])
+
+    def _migrate_meals_to_links(self, conn: sqlite3.Connection) -> None:
+        """One-time upgrade: drop copies from planned meals that match their library meal."""
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM meals WHERE meal_recipe_id IS NOT NULL AND meal_recipe_id != ''"
+        ).fetchall()]
+        recipes = self._recipes_by_id(conn, {r["meal_recipe_id"] for r in rows})
+        for row in rows:
+            recipe = recipes.get(row["meal_recipe_id"])
+            if recipe is None:
+                conn.execute("UPDATE meals SET meal_recipe_id = NULL, is_custom = 0 WHERE id = ?", (row["id"],))
+            elif self._details_equal(self._meal_details(row), recipe):
+                self._store_meal_as_linked(conn, row["id"])
+            else:
+                conn.execute("UPDATE meals SET is_custom = 1 WHERE id = ?", (row["id"],))
+
     def get_meals(self, start_date: str | None = None, end_date: str | None = None) -> list[dict]:
+        """Return planned meals with name/ingredients/instructions resolved.
+
+        Each meal also carries ``is_custom`` (True when it is a custom version
+        of a library meal).
+        """
         with self._connection() as conn:
             if start_date and end_date:
                 cur = conn.execute(
@@ -935,14 +1082,29 @@ class SkydarkDatabase:
                 )
             else:
                 cur = conn.execute("SELECT * FROM meals ORDER BY meal_date")
-            meals = []
-            for row in cur.fetchall():
-                item = dict(row)
+            rows = [dict(row) for row in cur.fetchall()]
+            recipes = self._recipes_by_id(conn, {r.get("meal_recipe_id") for r in rows})
+        meals = []
+        for item in rows:
+            recipe = recipes.get(item.get("meal_recipe_id") or "")
+            if recipe is None:
+                item["meal_recipe_id"] = None
+                item["is_custom"] = False
                 parsed = _parse_ingredients(item.get("ingredients"))
                 if parsed is not None:
                     item["ingredients"] = parsed
-                meals.append(item)
-            return meals
+            elif item.get("is_custom"):
+                item["is_custom"] = True
+                parsed = _parse_ingredients(item.get("ingredients"))
+                if parsed is not None:
+                    item["ingredients"] = parsed
+            else:
+                item["is_custom"] = False
+                item["name"] = recipe["name"]
+                item["ingredients"] = [dict(i) for i in recipe["ingredients"]]
+                item["instructions"] = recipe["instructions"]
+            meals.append(item)
+        return meals
 
     def add_meal(
         self,
@@ -952,15 +1114,34 @@ class SkydarkDatabase:
         recipe_url: str | None = None,
         ingredients: str | list | None = None,
         meal_recipe_id: str | None = None,
+        instructions: str | None = None,
+        save_to_library: bool = False,
     ) -> str:
+        """Plan a meal.
+
+        With ``meal_recipe_id`` the meal links to that library meal (details
+        are read from the library). With ``save_to_library`` a new library
+        meal is created from the details and the planned meal links to it.
+        Otherwise a one-off meal with its own details is stored.
+        """
         id_ = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
-        ing = ingredients if isinstance(ingredients, str) or ingredients is None else json.dumps(ingredients)
         with self._connection() as conn:
-            conn.execute(
-                "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (id_, name, recipe_url, ing, meal_date, meal_type, now, meal_recipe_id),
-            )
+            if save_to_library and not meal_recipe_id:
+                meal_recipe_id = self._insert_recipe(
+                    conn, name, self._norm_ingredients(ingredients), instructions
+                )
+            if meal_recipe_id and self._recipes_by_id(conn, {meal_recipe_id}):
+                conn.execute(
+                    "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id, instructions, is_custom) VALUES (?, '', ?, NULL, ?, ?, ?, ?, NULL, 0)",
+                    (id_, recipe_url, meal_date, meal_type, now, meal_recipe_id),
+                )
+            else:
+                ing = ingredients if isinstance(ingredients, str) or ingredients is None else json.dumps(ingredients)
+                conn.execute(
+                    "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id, instructions, is_custom) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 0)",
+                    (id_, name, recipe_url, ing, meal_date, meal_type, now, instructions),
+                )
         return id_
 
     def update_meal(
@@ -972,120 +1153,142 @@ class SkydarkDatabase:
         meal_type: str | None = None,
         ingredients: str | list | None = None,
         recipe_url: str | None = None,
+        instructions: str | None = None,
     ) -> None:
-        updates = []
-        values: list[Any] = []
-        if name is not None:
-            updates.append("name = ?")
-            values.append(name)
-        if meal_recipe_id is not None:
-            updates.append("meal_recipe_id = ?")
-            values.append(meal_recipe_id)
-        if meal_date is not None:
-            updates.append("meal_date = ?")
-            values.append(meal_date)
-        if meal_type is not None:
-            updates.append("meal_type = ?")
-            values.append(meal_type)
-        if ingredients is not None:
-            updates.append("ingredients = ?")
-            values.append(
-                ingredients if isinstance(ingredients, str) else json.dumps(ingredients)
-            )
-        if recipe_url is not None:
-            updates.append("recipe_url = ?")
-            values.append(recipe_url)
-        if not updates:
-            return
-        values.append(meal_id)
+        """Update a planned meal.
+
+        For a meal tied to a library meal, new details are compared with the
+        library: identical details keep (or restore) the link, different
+        details make the day a custom version.
+        """
         with self._connection() as conn:
-            conn.execute(
-                f"UPDATE meals SET {', '.join(updates)} WHERE id = ?",
-                values,
-            )
+            row = conn.execute("SELECT * FROM meals WHERE id = ?", (meal_id,)).fetchone()
+            if row is None:
+                return
+            row = dict(row)
+            simple: list[str] = []
+            values: list[Any] = []
+            for col, val in (("meal_date", meal_date), ("meal_type", meal_type), ("recipe_url", recipe_url)):
+                if val is not None:
+                    simple.append(f"{col} = ?")
+                    values.append(val)
+            if meal_recipe_id is not None:
+                simple.append("meal_recipe_id = ?")
+                values.append(meal_recipe_id or None)
+            if simple:
+                conn.execute(f"UPDATE meals SET {', '.join(simple)} WHERE id = ?", (*values, meal_id))
+                row = dict(conn.execute("SELECT * FROM meals WHERE id = ?", (meal_id,)).fetchone())
+
+            recipe_id = row.get("meal_recipe_id")
+            recipe = self._recipes_by_id(conn, {recipe_id}).get(recipe_id) if recipe_id else None
+            touching_details = name is not None or ingredients is not None or instructions is not None
+
+            if recipe is None:
+                if recipe_id:
+                    conn.execute("UPDATE meals SET meal_recipe_id = NULL WHERE id = ?", (meal_id,))
+                if touching_details:
+                    current = self._meal_details(row)
+                    self._store_meal_details(
+                        conn,
+                        meal_id,
+                        {
+                            "name": name if name is not None else current["name"],
+                            "ingredients": ingredients if ingredients is not None else current["ingredients"],
+                            "instructions": instructions if instructions is not None else current["instructions"],
+                        },
+                        is_custom=False,
+                    )
+                return
+
+            # Start from what the day currently shows (library or its own copy).
+            current = self._meal_details(row) if row.get("is_custom") else dict(recipe)
+            if not touching_details and not row.get("is_custom"):
+                return
+            details = {
+                "name": name if name is not None else current["name"],
+                "ingredients": ingredients if ingredients is not None else current["ingredients"],
+                "instructions": instructions if instructions is not None else current["instructions"],
+            }
+            if self._details_equal(details, recipe):
+                self._store_meal_as_linked(conn, meal_id)
+            else:
+                self._store_meal_details(conn, meal_id, details, is_custom=True)
 
     def delete_meal(self, meal_id: str) -> None:
         with self._connection() as conn:
             conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
 
-    # Meal recipes and ingredients (for library and shopping list)
+    # Meal recipes and ingredients (the meal library)
     def get_meal_recipes(self) -> list[dict]:
         with self._connection() as conn:
             cur = conn.execute("SELECT * FROM meal_recipes ORDER BY name")
             return [dict(row) for row in cur.fetchall()]
 
-    def add_meal_recipe(self, name: str, ingredients: list[dict] | None = None) -> str:
+    def _insert_recipe(
+        self,
+        conn: sqlite3.Connection,
+        name: str,
+        ingredients: list[dict] | None,
+        instructions: str | None,
+    ) -> str:
         id_ = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
-        with self._connection() as conn:
-            conn.execute(
-                "INSERT INTO meal_recipes (id, name, created_at) VALUES (?, ?, ?)",
-                (id_, name, now),
-            )
-            if ingredients:
-                for ing in ingredients:
-                    ing_id = str(uuid.uuid4())
-                    conn.execute(
-                        "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)",
-                        (
-                            ing_id,
-                            id_,
-                            ing.get("name", ""),
-                            ing.get("quantity", ""),
-                            ing.get("unit", ""),
-                        ),
-                    )
+        conn.execute(
+            "INSERT INTO meal_recipes (id, name, created_at, instructions) VALUES (?, ?, ?, ?)",
+            (id_, name, now, instructions),
+        )
+        self._replace_recipe_ingredients(conn, id_, ingredients or [])
         return id_
+
+    def _replace_recipe_ingredients(
+        self, conn: sqlite3.Connection, recipe_id: str, ingredients: list[dict]
+    ) -> None:
+        conn.execute("DELETE FROM meal_ingredients WHERE recipe_id = ?", (recipe_id,))
+        for ing in ingredients:
+            conn.execute(
+                "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)",
+                (
+                    str(uuid.uuid4()),
+                    recipe_id,
+                    ing.get("name", ""),
+                    ing.get("quantity", ""),
+                    ing.get("unit", ""),
+                ),
+            )
+
+    def add_meal_recipe(
+        self,
+        name: str,
+        ingredients: list[dict] | None = None,
+        instructions: str | None = None,
+    ) -> str:
+        with self._connection() as conn:
+            return self._insert_recipe(conn, name, ingredients, instructions)
 
     def update_meal_recipe(
         self,
         recipe_id: str,
         name: str | None = None,
         ingredients: list[dict] | None = None,
-        update_meals: bool = True,
+        instructions: str | None = None,
     ) -> None:
-        """Update a library recipe's name and/or ingredients.
-
-        When ``update_meals`` is True, planned meals linked to this recipe are
-        updated too so the weekly grid and shopping list stay in sync.
-        """
+        """Update a library meal. Linked planned meals pick this up automatically;
+        custom versions keep their own details (and re-link if they now match)."""
         with self._connection() as conn:
             if name is not None:
+                conn.execute("UPDATE meal_recipes SET name = ? WHERE id = ?", (name, recipe_id))
+            if instructions is not None:
                 conn.execute(
-                    "UPDATE meal_recipes SET name = ? WHERE id = ?",
-                    (name, recipe_id),
+                    "UPDATE meal_recipes SET instructions = ? WHERE id = ?", (instructions, recipe_id)
                 )
             if ingredients is not None:
-                conn.execute(
-                    "DELETE FROM meal_ingredients WHERE recipe_id = ?", (recipe_id,)
-                )
-                for ing in ingredients:
-                    conn.execute(
-                        "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)",
-                        (
-                            str(uuid.uuid4()),
-                            recipe_id,
-                            ing.get("name", ""),
-                            ing.get("quantity", ""),
-                            ing.get("unit", ""),
-                        ),
-                    )
-            if update_meals:
-                if name is not None:
-                    conn.execute(
-                        "UPDATE meals SET name = ? WHERE meal_recipe_id = ?",
-                        (name, recipe_id),
-                    )
-                if ingredients is not None:
-                    conn.execute(
-                        "UPDATE meals SET ingredients = ? WHERE meal_recipe_id = ?",
-                        (json.dumps(ingredients), recipe_id),
-                    )
+                self._replace_recipe_ingredients(conn, recipe_id, ingredients)
+            self._relink_matching_custom_meals(conn, recipe_id)
 
     def get_meal_recipe_ingredients(self, recipe_id: str) -> list[dict]:
         with self._connection() as conn:
             cur = conn.execute(
-                "SELECT * FROM meal_ingredients WHERE recipe_id = ? ORDER BY name",
+                "SELECT * FROM meal_ingredients WHERE recipe_id = ? ORDER BY rowid",
                 (recipe_id,),
             )
             return [dict(row) for row in cur.fetchall()]
@@ -1096,7 +1299,7 @@ class SkydarkDatabase:
         if not recipes:
             return recipes
         with self._connection() as conn:
-            cur = conn.execute("SELECT * FROM meal_ingredients ORDER BY name")
+            cur = conn.execute("SELECT * FROM meal_ingredients ORDER BY rowid")
             by_recipe: dict[str, list[dict]] = {}
             for row in cur.fetchall():
                 item = dict(row)
@@ -1105,10 +1308,48 @@ class SkydarkDatabase:
             recipe["ingredients"] = by_recipe.get(recipe["id"], [])
         return recipes
 
-    def delete_meal_recipe(self, recipe_id: str) -> None:
+    def get_meal_recipe_usage(self, recipe_id: str) -> dict:
+        """How many planned meals use a library meal (linked + custom versions)."""
         with self._connection() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(CASE WHEN is_custom = 1 THEN 1 ELSE 0 END), 0) AS custom,
+                       MIN(meal_date) AS first_date,
+                       MAX(meal_date) AS last_date
+                FROM meals WHERE meal_recipe_id = ?
+                """,
+                (recipe_id,),
+            ).fetchone()
+        return {
+            "total": row["total"] or 0,
+            "custom": row["custom"] or 0,
+            "first_date": row["first_date"],
+            "last_date": row["last_date"],
+        }
+
+    def delete_meal_recipe(self, recipe_id: str, planned_meals: str = "keep") -> None:
+        """Delete a library meal.
+
+        planned_meals="keep":   every planned meal that uses it keeps a full copy
+                                of the details and becomes a one-off meal.
+        planned_meals="delete": every planned meal that uses it is removed.
+        """
+        with self._connection() as conn:
+            if planned_meals == "delete":
+                conn.execute("DELETE FROM meals WHERE meal_recipe_id = ?", (recipe_id,))
+            else:
+                recipe = self._recipes_by_id(conn, {recipe_id}).get(recipe_id)
+                if recipe is not None:
+                    for row in conn.execute(
+                        "SELECT id FROM meals WHERE meal_recipe_id = ? AND is_custom = 0", (recipe_id,)
+                    ).fetchall():
+                        self._store_meal_details(conn, row["id"], recipe, is_custom=False)
+                conn.execute(
+                    "UPDATE meals SET meal_recipe_id = NULL, is_custom = 0 WHERE meal_recipe_id = ?",
+                    (recipe_id,),
+                )
             conn.execute("DELETE FROM meal_ingredients WHERE recipe_id = ?", (recipe_id,))
-            conn.execute("UPDATE meals SET meal_recipe_id = NULL WHERE meal_recipe_id = ?", (recipe_id,))
             conn.execute("DELETE FROM meal_recipes WHERE id = ?", (recipe_id,))
 
     def get_shopping_list(self, start_date: str, end_date: str) -> list[dict]:

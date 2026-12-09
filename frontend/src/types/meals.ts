@@ -18,6 +18,8 @@ export interface MealSlot {
   mealType: string;
   name: string;
   recipeId?: string;
+  /** True when this day is a custom version of its library meal (recipeId). */
+  isCustom?: boolean;
   ingredients?: MealIngredient[];
   imageUrl?: string;
   instructions?: string;

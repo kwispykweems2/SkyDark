@@ -197,6 +197,31 @@ async def websocket_get_meals(
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "skydark_calendar/get_meal_recipe_usage",
+        vol.Required("recipe_id"): str,
+    }
+)
+@websocket_api.async_response
+async def websocket_get_meal_recipe_usage(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return how many planned meals use a library meal."""
+    db = _get_db(hass)
+    if not db:
+        connection.send_error(msg["id"], "not_ready", "Integration not loaded")
+        return
+    try:
+        usage = await hass.async_add_executor_job(db.get_meal_recipe_usage, msg["recipe_id"])
+        connection.send_result(msg["id"], usage)
+    except Exception as e:
+        _LOGGER.exception("websocket get_meal_recipe_usage failed: %s", e)
+        connection.send_error(msg["id"], "failed", "An error occurred checking where this meal is planned.")
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "skydark_calendar/get_config",
     }
 )
@@ -595,6 +620,7 @@ async def async_register_websocket_handlers(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, websocket_get_lists)
     websocket_api.async_register_command(hass, websocket_get_family_members)
     websocket_api.async_register_command(hass, websocket_get_meals)
+    websocket_api.async_register_command(hass, websocket_get_meal_recipe_usage)
     websocket_api.async_register_command(hass, websocket_get_config)
     websocket_api.async_register_command(hass, websocket_get_points)
     websocket_api.async_register_command(hass, websocket_get_rewards)

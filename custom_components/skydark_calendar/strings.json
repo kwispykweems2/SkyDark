@@ -172,7 +172,7 @@
     },
     "update_meal_recipe": {
       "name": "Update meal recipe",
-      "description": "Update a recipe in the library (name and/or ingredients)."
+      "description": "Update a recipe in the library. Linked planned meals show the change automatically."
     },
     "add_family_member": {
       "name": "Add family member",

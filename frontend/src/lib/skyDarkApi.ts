@@ -71,6 +71,8 @@ export interface SkydarkMeal {
   meal_type: string;
   created_at?: string | null;
   meal_recipe_id?: string | null;
+  instructions?: string | null;
+  is_custom?: boolean | null;
 }
 
 export interface SkydarkMealRecipe {
@@ -78,6 +80,7 @@ export interface SkydarkMealRecipe {
   name: string;
   created_at?: string | null;
   ingredients?: { name: string; quantity?: string; unit?: string }[];
+  instructions?: string | null;
 }
 
 export interface SkydarkConfig {
@@ -406,6 +409,9 @@ export async function serviceAddMeal(
     ingredients?: { name: string; quantity?: string; unit?: string }[];
     meal_recipe_id?: string;
     recipe_url?: string;
+    instructions?: string;
+    /** Create a library meal from these details and link the planned meal to it. */
+    save_to_library?: boolean;
   }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "add_meal", data);
@@ -421,6 +427,7 @@ export async function serviceUpdateMeal(
     ingredients?: { name: string; quantity?: string; unit?: string }[];
     meal_recipe_id?: string;
     recipe_url?: string;
+    instructions?: string;
   }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "update_meal", data);
@@ -432,11 +439,12 @@ export async function serviceDeleteMeal(conn: Connection, mealId: string): Promi
 
 export async function serviceAddMealRecipe(
   conn: Connection,
-  data: { name: string; ingredients?: { name: string; quantity?: string; unit?: string }[] }
+  data: { name: string; ingredients?: { name: string; quantity?: string; unit?: string }[]; instructions?: string }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "add_meal_recipe", {
     name: data.name,
     ingredients: data.ingredients ?? [],
+    ...(data.instructions !== undefined ? { instructions: data.instructions } : {}),
   });
 }
 
@@ -446,14 +454,29 @@ export async function serviceUpdateMealRecipe(
     recipe_id: string;
     name?: string;
     ingredients?: { name: string; quantity?: string; unit?: string }[];
-    update_meals?: boolean;
+    instructions?: string;
   }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "update_meal_recipe", data);
 }
 
-export async function serviceDeleteMealRecipe(conn: Connection, recipeId: string): Promise<unknown> {
-  return callService(conn, DOMAIN, "delete_meal_recipe", { recipe_id: recipeId });
+export async function serviceDeleteMealRecipe(
+  conn: Connection,
+  recipeId: string,
+  plannedMeals: "keep" | "delete" = "keep"
+): Promise<unknown> {
+  return callService(conn, DOMAIN, "delete_meal_recipe", { recipe_id: recipeId, planned_meals: plannedMeals });
+}
+
+export interface MealRecipeUsage {
+  total: number;
+  custom: number;
+  first_date?: string | null;
+  last_date?: string | null;
+}
+
+export async function fetchMealRecipeUsage(conn: Connection, recipeId: string): Promise<MealRecipeUsage> {
+  return send(conn, { type: "skydark_calendar/get_meal_recipe_usage", recipe_id: recipeId });
 }
 
 export async function serviceAddFamilyMember(

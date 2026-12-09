@@ -173,6 +173,12 @@ add_meal_recipe:
       description: List of ingredients (each with name, quantity, unit)
       selector:
         object:
+    instructions:
+      name: Instructions
+      description: Recipe steps or notes
+      selector:
+        text:
+          multiline: true
 
 upload_photo:
   name: Upload photo
@@ -434,6 +440,18 @@ add_meal:
       name: Recipe ID
       selector:
         text:
+    instructions:
+      name: Instructions
+      description: Recipe steps or notes
+      selector:
+        text:
+          multiline: true
+    save_to_library:
+      name: Save to library
+      description: Also create a library meal from these details and link the planned meal to it
+      default: false
+      selector:
+        boolean:
 
 update_meal:
   name: Update meal
@@ -456,6 +474,12 @@ update_meal:
       name: Meal type
       selector:
         text:
+    instructions:
+      name: Instructions
+      description: Recipe steps or notes
+      selector:
+        text:
+          multiline: true
 
 delete_meal:
   name: Delete meal
@@ -476,10 +500,19 @@ delete_meal_recipe:
       required: true
       selector:
         text:
+    planned_meals:
+      name: Planned meals
+      description: keep = copy the recipe details into each planned day; delete = remove every planned meal that uses it
+      default: keep
+      selector:
+        select:
+          options:
+            - keep
+            - delete
 
 update_meal_recipe:
   name: Update meal recipe
-  description: Update a recipe in the library (name and/or ingredients).
+  description: Update a recipe in the library. Planned meals linked to it show the change automatically; custom versions keep their own details.
   fields:
     recipe_id:
       name: Recipe ID
@@ -496,12 +529,12 @@ update_meal_recipe:
       description: Replacement list of ingredients (each with name, quantity, unit)
       selector:
         object:
-    update_meals:
-      name: Update planned meals
-      description: Also update planned meals linked to this recipe
-      default: true
+    instructions:
+      name: Instructions
+      description: Recipe steps or notes
       selector:
-        boolean:
+        text:
+          multiline: true
 
 add_family_member:
   name: Add family member

@@ -240,6 +240,7 @@ ADD_MEAL_RECIPE_SCHEMA = vol.Schema(
                 )
             ],
         ),
+        vol.Optional("instructions"): vol.Any(None, cv.string),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -260,13 +261,18 @@ UPDATE_MEAL_RECIPE_SCHEMA = vol.Schema(
                 )
             ],
         ),
-        vol.Optional("update_meals", default=True): cv.boolean,
+        vol.Optional("instructions"): vol.Any(None, cv.string),
     },
     extra=vol.PREVENT_EXTRA,
 )
 
 DELETE_MEAL_RECIPE_SCHEMA = vol.Schema(
-    {vol.Required("recipe_id"): cv.string},
+    {
+        vol.Required("recipe_id"): cv.string,
+        # What happens to planned meals that use this library meal:
+        # "keep" copies the details into each day, "delete" removes them.
+        vol.Optional("planned_meals", default="keep"): vol.In(["keep", "delete"]),
+    },
     extra=vol.PREVENT_EXTRA,
 )
 
@@ -278,6 +284,8 @@ ADD_MEAL_SCHEMA = vol.Schema(
         vol.Optional("recipe_url"): cv.string,
         vol.Optional("ingredients"): vol.Any(cv.string, list),
         vol.Optional("meal_recipe_id"): cv.string,
+        vol.Optional("instructions"): vol.Any(None, cv.string),
+        vol.Optional("save_to_library", default=False): cv.boolean,
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -291,6 +299,7 @@ UPDATE_MEAL_SCHEMA = vol.Schema(
         vol.Optional("recipe_url"): cv.string,
         vol.Optional("ingredients"): vol.Any(cv.string, list),
         vol.Optional("meal_recipe_id"): cv.string,
+        vol.Optional("instructions"): vol.Any(None, cv.string),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -610,6 +619,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             db.add_meal_recipe,
             name=call.data["name"],
             ingredients=call.data.get("ingredients", []),
+            instructions=call.data.get("instructions"),
         )
 
     async def update_meal_recipe(call: ServiceCall) -> None:
@@ -621,13 +631,20 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 call.data["recipe_id"],
                 name=call.data.get("name"),
                 ingredients=call.data.get("ingredients"),
-                update_meals=call.data.get("update_meals", True),
+                instructions=call.data.get("instructions"),
             ),
         )
 
     async def delete_meal_recipe(call: ServiceCall) -> None:
         db = _get_db(hass)
-        await _run_db(hass, db.delete_meal_recipe, call.data["recipe_id"])
+        await _run_db(
+            hass,
+            partial(
+                db.delete_meal_recipe,
+                call.data["recipe_id"],
+                planned_meals=call.data.get("planned_meals", "keep"),
+            ),
+        )
 
     async def add_meal(call: ServiceCall) -> None:
         db = _get_db(hass)
@@ -640,12 +657,14 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             recipe_url=call.data.get("recipe_url"),
             ingredients=_normalize_ingredients(call.data.get("ingredients")),
             meal_recipe_id=call.data.get("meal_recipe_id"),
+            instructions=call.data.get("instructions"),
+            save_to_library=call.data.get("save_to_library", False),
         )
 
     async def update_meal(call: ServiceCall) -> None:
         db = _get_db(hass)
         kwargs: dict[str, Any] = {}
-        for key in ("name", "meal_date", "meal_type", "recipe_url", "meal_recipe_id"):
+        for key in ("name", "meal_date", "meal_type", "recipe_url", "meal_recipe_id", "instructions"):
             if key in call.data:
                 kwargs[key] = call.data[key]
         if "ingredients" in call.data:

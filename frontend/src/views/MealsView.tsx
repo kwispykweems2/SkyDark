@@ -8,9 +8,10 @@ import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
 import PinPrompt from "../components/Common/PinPrompt";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import { usePinGate } from "../hooks/usePinGate";
-import { serviceAddMealRecipe, serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe, serviceUpdateMealRecipe } from "../lib/skyDarkApi";
+import { serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe, serviceUpdateMealRecipe, fetchMealRecipeUsage } from "../lib/skyDarkApi";
+import { detailsDiffer } from "../lib/mealDiff";
 import type { MealSlot, MealRecipe, MealIngredient } from "../types/meals";
-import type { SaveMealPayload } from "../components/Meals/MealModal";
+import type { SaveMealPayload, PlannedMealsAction, RecipeUsage } from "../components/Meals/MealModal";
 import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
 
 const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
@@ -69,7 +70,9 @@ function skydarkMealsToSlots(rows: SkydarkMeal[]): MealSlot[] {
     mealType: m.meal_type,
     name: m.name,
     recipeId: m.meal_recipe_id ?? undefined,
+    isCustom: !!m.is_custom,
     ingredients: parseIngredients(m.ingredients),
+    instructions: m.instructions ?? undefined,
   }));
 }
 
@@ -82,7 +85,20 @@ function recipesFromSkydark(rows: SkydarkMealRecipe[]): MealRecipe[] {
       quantity: i.quantity ?? "",
       unit: i.unit ?? "",
     })),
+    instructions: r.instructions ?? undefined,
   }));
+}
+
+/** Marks a day that is a custom version of a library meal. */
+function CustomBadge() {
+  return (
+    <span
+      className="ml-auto shrink-0 rounded-full bg-amber-100 text-amber-900 text-[10px] font-semibold px-1.5 py-0.5"
+      title="Custom version of a library meal"
+    >
+      custom
+    </span>
+  );
 }
 
 export default function MealsView() {
@@ -104,8 +120,17 @@ export default function MealsView() {
     return recipesFromSkydark(skydark.data.recipes);
   }, [skydark?.data?.connection, skydark?.data?.recipes]);
 
-  const meals = skydark?.data?.connection ? serverMeals : localMeals;
   const recipes = skydark?.data?.connection ? serverRecipes : localRecipes;
+  // Offline (browser storage) mode: linked days read their details from the library, like the server does.
+  const resolvedLocalMeals = useMemo(
+    () =>
+      localMeals.map((m) => {
+        const r = m.recipeId && !m.isCustom ? localRecipes.find((x) => x.id === m.recipeId) : undefined;
+        return r ? { ...m, name: r.name, ingredients: r.ingredients, instructions: r.instructions, imageUrl: r.imageUrl } : m;
+      }),
+    [localMeals, localRecipes]
+  );
+  const meals = skydark?.data?.connection ? serverMeals : resolvedLocalMeals;
 
   useEffect(() => {
     if (!skydark?.data?.connection) try { localStorage.setItem(STORAGE_MEALS, JSON.stringify(localMeals)); } catch { /* ignore */ }
@@ -146,35 +171,36 @@ export default function MealsView() {
       quantity: i.quantity ?? "",
       unit: i.unit ?? "",
     }));
+    const recipeId = editSlot?.recipeId;
 
     if (conn) {
       try {
-        let recipeId = editSlot?.recipeId;
-        if (data.saveToLibrary && !data.slotId) {
-          await serviceAddMealRecipe(conn, { name: data.name, ingredients });
-        }
         if (data.slotId) {
+          // Send chosen changes to the library first; the server then compares the
+          // day with the (updated) library meal and keeps it linked if they match,
+          // otherwise stores a custom version for this day.
+          if (data.libraryUpdate && recipeId) {
+            await serviceUpdateMealRecipe(conn, {
+              recipe_id: recipeId,
+              name: data.libraryUpdate.name,
+              ingredients: data.libraryUpdate.ingredients.map((i) => ({ name: i.name, quantity: i.quantity ?? "", unit: i.unit ?? "" })),
+              instructions: data.libraryUpdate.instructions ?? "",
+            });
+          }
           await serviceUpdateMeal(conn, {
             meal_id: data.slotId,
             name: data.name,
             ingredients,
-            meal_recipe_id: data.updateLibrary ? recipeId : undefined,
+            instructions: data.instructions ?? "",
           });
-          if (data.updateLibrary && recipeId) {
-            await serviceUpdateMealRecipe(conn, {
-              recipe_id: recipeId,
-              name: data.name,
-              ingredients,
-              update_meals: true,
-            });
-          }
         } else if (slotForModal) {
           await serviceAddMeal(conn, {
             name: data.name,
             meal_date: slotForModal.date,
             meal_type: slotForModal.mealType,
             ingredients,
-            meal_recipe_id: recipeId,
+            instructions: data.instructions,
+            save_to_library: data.saveToLibrary,
           });
         }
         await skydark?.refetch();
@@ -189,29 +215,30 @@ export default function MealsView() {
     }
 
     if (data.slotId) {
+      let lib = recipeId ? localRecipes.find((r) => r.id === recipeId) : undefined;
+      if (lib && data.libraryUpdate) {
+        lib = { ...lib, ...data.libraryUpdate };
+        const updated = lib;
+        setLocalRecipes((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      }
+      const day = { name: data.name, ingredients: data.ingredients, instructions: data.instructions };
+      const isCustom = !!lib && detailsDiffer(day, lib);
       setLocalMeals((prev) =>
         prev.map((m) =>
           m.id === data.slotId
-            ? { ...m, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions }
+            ? { ...m, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions, isCustom }
             : m
         )
       );
-      if (data.updateLibrary && editSlot?.recipeId) {
-        setLocalRecipes((prev) =>
-          prev.map((r) =>
-            r.id === editSlot.recipeId ? { ...r, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions } : r
-          )
-        );
-      }
     } else if (slotForModal) {
-      const recipeId = data.saveToLibrary ? `recipe-${Date.now()}` : undefined;
+      const newRecipeId = data.saveToLibrary ? `recipe-${Date.now()}` : undefined;
       const id = `${slotForModal.date}-${slotForModal.mealType}-${Date.now()}`;
       setLocalMeals((prev) => [
         ...prev,
-        { id, date: slotForModal.date, mealType: slotForModal.mealType, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions, recipeId },
+        { id, date: slotForModal.date, mealType: slotForModal.mealType, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions, recipeId: newRecipeId, isCustom: false },
       ]);
       if (data.saveToLibrary) {
-        setLocalRecipes((prev) => [...prev, { id: recipeId!, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions }]);
+        setLocalRecipes((prev) => [...prev, { id: newRecipeId!, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions }]);
       }
     }
     setModalOpen(false);
@@ -236,6 +263,7 @@ export default function MealsView() {
           meal_type: slotForModal.mealType,
           ingredients: recipe.ingredients,
           meal_recipe_id: recipe.id,
+          instructions: recipe.instructions,
         });
         await skydark?.refetch();
       } catch (err) {
@@ -244,7 +272,7 @@ export default function MealsView() {
       }
     } else {
       const id = `${slotForModal.date}-${slotForModal.mealType}-${Date.now()}`;
-      setLocalMeals((prev) => [...prev, { id, date: slotForModal.date, mealType: slotForModal.mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id }]);
+      setLocalMeals((prev) => [...prev, { id, date: slotForModal.date, mealType: slotForModal.mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id, isCustom: false }]);
     }
     setModalOpen(false);
     setSlotForModal(null);
@@ -273,25 +301,47 @@ export default function MealsView() {
     setEditSlot(null);
   };
 
-  const handleRemoveFromLibrary = (recipeId: string) => {
-    runIfUnlocked("meals", () => doRemoveFromLibrary(recipeId));
+  const handleRemoveFromLibrary = (recipeId: string, plannedMeals: PlannedMealsAction) => {
+    runIfUnlocked("meals", () => doRemoveFromLibrary(recipeId, plannedMeals));
   };
 
-  const doRemoveFromLibrary = async (recipeId: string) => {
+  const getRecipeUsage = async (recipeId: string): Promise<RecipeUsage> => {
+    const conn = skydark?.data?.connection;
+    if (conn) {
+      const u = await fetchMealRecipeUsage(conn, recipeId);
+      return { total: u.total, custom: u.custom, firstDate: u.first_date, lastDate: u.last_date };
+    }
+    const used = localMeals.filter((m) => m.recipeId === recipeId).map((m) => m.date).sort();
+    return {
+      total: used.length,
+      custom: localMeals.filter((m) => m.recipeId === recipeId && m.isCustom).length,
+      firstDate: used[0],
+      lastDate: used[used.length - 1],
+    };
+  };
+
+  const doRemoveFromLibrary = async (recipeId: string, plannedMeals: PlannedMealsAction) => {
     setError(null);
     const conn = skydark?.data?.connection;
     if (conn) {
       try {
-        await serviceDeleteMealRecipe(conn, recipeId);
+        await serviceDeleteMealRecipe(conn, recipeId, plannedMeals);
         await skydark?.refetch();
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not save the meal. Please retry.");
+        setError(err instanceof Error ? err.message : "Could not delete the meal. Please retry.");
         return;
       }
     } else {
+      const lib = localRecipes.find((r) => r.id === recipeId);
       setLocalRecipes((prev) => prev.filter((r) => r.id !== recipeId));
       setLocalMeals((prev) =>
-        prev.map((m) => (m.recipeId === recipeId ? { ...m, recipeId: undefined } : m))
+        plannedMeals === "delete"
+          ? prev.filter((m) => m.recipeId !== recipeId)
+          : prev.map((m) => {
+              if (m.recipeId !== recipeId) return m;
+              const copy = !m.isCustom && lib ? { name: lib.name, ingredients: lib.ingredients, instructions: lib.instructions, imageUrl: lib.imageUrl } : {};
+              return { ...m, ...copy, recipeId: undefined, isCustom: false };
+            })
       );
     }
     setModalOpen(false);
@@ -312,7 +362,7 @@ export default function MealsView() {
           recipe_id: recipeId,
           name: data.name,
           ingredients: data.ingredients.map((i) => ({ name: i.name, quantity: i.quantity ?? "", unit: i.unit ?? "" })),
-          update_meals: true,
+          instructions: data.instructions ?? "",
         });
         await skydark?.refetch();
       } catch (err) {
@@ -322,14 +372,14 @@ export default function MealsView() {
       setViewRecipe(null);
       return;
     }
-    setLocalRecipes((prev) =>
-      prev.map((r) =>
-        r.id === recipeId ? { ...r, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions } : r
-      )
-    );
+    const updated = { id: recipeId, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions };
+    setLocalRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, ...updated } : r)));
+    // Linked days follow the library automatically; custom days that now match re-link.
     setLocalMeals((prev) =>
       prev.map((m) =>
-        m.recipeId === recipeId ? { ...m, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions } : m
+        m.recipeId === recipeId && m.isCustom && !detailsDiffer({ name: m.name, ingredients: m.ingredients ?? [], instructions: m.instructions }, updated)
+          ? { ...m, isCustom: false }
+          : m
       )
     );
     setViewRecipe(null);
@@ -350,6 +400,7 @@ export default function MealsView() {
           meal_type: mealType,
           ingredients: recipe.ingredients,
           meal_recipe_id: recipe.id,
+          instructions: recipe.instructions,
         });
         await skydark?.refetch();
       } catch (err) {
@@ -359,7 +410,7 @@ export default function MealsView() {
       return;
     }
     const id = `${date}-${mealType}-${Date.now()}`;
-    setLocalMeals((prev) => [...prev, { id, date, mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id }]);
+    setLocalMeals((prev) => [...prev, { id, date, mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id, isCustom: false }]);
   };
 
   const weekDates = Array.from({ length: DAYS }, (_, i) => addDays(weekStart, i));
@@ -400,6 +451,7 @@ export default function MealsView() {
               return <button key={mealType} className="w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center" onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
                 <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
                 <span className="min-w-0 break-words font-medium">{slot?.name || "+ Add meal"}</span>
+                {slot?.isCustom && <CustomBadge />}
               </button>;
             })}
           </section>;
@@ -458,6 +510,7 @@ export default function MealsView() {
                               <span className="text-skydark-text font-medium truncate">
                                 {slot.name}
                               </span>
+                              {slot.isCustom && <CustomBadge />}
                             </>
                           ) : (
                             "+ Add"
@@ -513,6 +566,7 @@ export default function MealsView() {
         onAssignFromLibrary={handleAssignFromLibrary}
         onRemove={handleRemoveMeal}
         onRemoveFromLibrary={handleRemoveFromLibrary}
+        getRecipeUsage={getRecipeUsage}
         onUpdateRecipe={handleUpdateRecipe}
       />
     </div>

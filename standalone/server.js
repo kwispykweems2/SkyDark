@@ -37,6 +37,7 @@ import {
   getMealRecipesWithIngredients,
   deleteMealRecipe,
   updateMealRecipe,
+  getMealRecipeUsage,
   addFamilyMember,
   updateFamilyMember,
   deleteFamilyMember,
@@ -104,6 +105,9 @@ function handleMessage(msg) {
     case "skydark_calendar/get_rewards": {
       const rewards = getRewards();
       return sendResult({ rewards });
+    }
+    case "skydark_calendar/get_meal_recipe_usage": {
+      return sendResult(getMealRecipeUsage(msg.recipe_id));
     }
     case "skydark_calendar/get_meal_recipes": {
       const recipes = getMealRecipesWithIngredients();
@@ -184,13 +188,13 @@ function handleMessage(msg) {
             deleteMeal(sd.meal_id);
             return sendResult({});
           case "add_meal_recipe":
-            addMealRecipe(sd.name, sd.ingredients ?? []);
+            addMealRecipe(sd.name, sd.ingredients ?? [], sd.instructions ?? null);
             return sendResult({});
           case "update_meal_recipe":
             updateMealRecipe(sd.recipe_id, sd);
             return sendResult({});
           case "delete_meal_recipe":
-            deleteMealRecipe(sd.recipe_id);
+            deleteMealRecipe(sd.recipe_id, sd.planned_meals ?? "keep");
             return sendResult({});
           case "add_family_member":
             addFamilyMember(sd);

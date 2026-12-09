@@ -86,7 +86,8 @@ CREATE INDEX IF NOT EXISTS idx_list_items_list ON list_items(list_id);
 CREATE TABLE IF NOT EXISTS meal_recipes (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  created_at TEXT
+  created_at TEXT,
+  instructions TEXT
 );
 
 CREATE TABLE IF NOT EXISTS meal_ingredients (
@@ -107,6 +108,8 @@ CREATE TABLE IF NOT EXISTS meals (
   meal_type TEXT NOT NULL,
   created_at TEXT,
   meal_recipe_id TEXT,
+  instructions TEXT,
+  is_custom INTEGER NOT NULL DEFAULT 0,
   FOREIGN KEY (meal_recipe_id) REFERENCES meal_recipes(id)
 );
 
@@ -161,6 +164,28 @@ function run(db, sql, params = []) {
   db.run(sql, params);
 }
 
+function migrate() {
+  const hasColumn = (table, column) => query(db, `PRAGMA table_info(${table})`).some((c) => c.name === column);
+  let changed = false;
+  for (const table of ["meals", "meal_recipes"]) {
+    if (!hasColumn(table, "instructions")) {
+      run(db, `ALTER TABLE ${table} ADD COLUMN instructions TEXT`);
+      changed = true;
+    }
+  }
+  if (!hasColumn("meals", "is_custom")) {
+    run(db, "ALTER TABLE meals ADD COLUMN is_custom INTEGER NOT NULL DEFAULT 0");
+    for (const m of query(db, "SELECT * FROM meals WHERE meal_recipe_id IS NOT NULL AND meal_recipe_id != ''")) {
+      const r = getRecipe(m.meal_recipe_id);
+      if (!r) run(db, "UPDATE meals SET meal_recipe_id = NULL WHERE id = ?", [m.id]);
+      else if (detailsKey(m) === detailsKey(r)) storeLinked(m.id);
+      else run(db, "UPDATE meals SET is_custom = 1 WHERE id = ?", [m.id]);
+    }
+    changed = true;
+  }
+  if (changed) save();
+}
+
 function seedIfEmpty() {
   const count = query(db, "SELECT COUNT(*) as n FROM family_members")[0]?.n ?? 0;
   if (count > 0) return;
@@ -199,6 +224,7 @@ export async function initDb() {
   if (existsSync(DB_PATH)) {
     const buf = readFileSync(DB_PATH);
     db = new SQL.Database(buf);
+    migrate();
   } else {
     db = new SQL.Database();
     db.run(SCHEMA);
@@ -257,14 +283,74 @@ export function getFamilyMembers() {
   return query(db, "SELECT * FROM family_members ORDER BY sort_order, name");
 }
 
-export function getMeals(startDate, endDate) {
-  if (startDate && endDate) {
-    return query(db, "SELECT * FROM meals WHERE meal_date >= ? AND meal_date <= ? ORDER BY meal_date, meal_type", [
-      startDate,
-      endDate,
-    ]);
+// ---- Planned meals -------------------------------------------------------
+// linked: meal_recipe_id set, is_custom = 0 -> details come from the library meal
+// custom: meal_recipe_id set, is_custom = 1 -> day keeps its own details
+// one-off: no meal_recipe_id               -> day keeps its own details
+function normIngredients(list) {
+  let arr = list;
+  if (typeof arr === "string") {
+    try { arr = JSON.parse(arr); } catch { arr = []; }
   }
-  return query(db, "SELECT * FROM meals ORDER BY meal_date");
+  return (Array.isArray(arr) ? arr : [])
+    .map((i) => ({ name: String(i?.name ?? "").trim(), quantity: String(i?.quantity ?? "").trim(), unit: String(i?.unit ?? "").trim() }))
+    .filter((i) => i.name);
+}
+
+function detailsKey(d) {
+  const ings = normIngredients(d.ingredients).map((i) => `${i.name.toLowerCase()}|${i.quantity}|${i.unit}`).sort().join("\n");
+  return `${String(d.name ?? "").trim()}\u0000${String(d.instructions ?? "").trim()}\u0000${ings}`;
+}
+
+function getRecipe(recipeId) {
+  if (!recipeId) return null;
+  const r = query(db, "SELECT id, name, instructions FROM meal_recipes WHERE id = ?", [recipeId])[0];
+  if (!r) return null;
+  r.ingredients = query(db, "SELECT name, quantity, unit FROM meal_ingredients WHERE recipe_id = ? ORDER BY rowid", [recipeId]).map((i) => ({
+    name: i.name, quantity: i.quantity ?? "", unit: i.unit ?? "",
+  }));
+  return r;
+}
+
+function storeLinked(mealId) {
+  run(db, "UPDATE meals SET name = '', ingredients = NULL, instructions = NULL, is_custom = 0 WHERE id = ?", [mealId]);
+}
+
+function storeDetails(mealId, d, isCustom) {
+  run(db, "UPDATE meals SET name = ?, ingredients = ?, instructions = ?, is_custom = ? WHERE id = ?", [
+    d.name, JSON.stringify(normIngredients(d.ingredients)), d.instructions ?? null, isCustom ? 1 : 0, mealId,
+  ]);
+}
+
+function relinkMatching(recipeId) {
+  const r = getRecipe(recipeId);
+  if (!r) return;
+  for (const m of query(db, "SELECT * FROM meals WHERE meal_recipe_id = ? AND is_custom = 1", [recipeId])) {
+    if (detailsKey(m) === detailsKey(r)) storeLinked(m.id);
+  }
+}
+
+function insertRecipe(name, ingredients, instructions) {
+  const id = randomUUID();
+  run(db, "INSERT INTO meal_recipes (id, name, created_at, instructions) VALUES (?, ?, ?, ?)", [id, name, new Date().toISOString(), instructions ?? null]);
+  for (const ing of normIngredients(ingredients)) {
+    run(db, "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)", [randomUUID(), id, ing.name, ing.quantity, ing.unit]);
+  }
+  return id;
+}
+
+export function getMeals(startDate, endDate) {
+  const rows = startDate && endDate
+    ? query(db, "SELECT * FROM meals WHERE meal_date >= ? AND meal_date <= ? ORDER BY meal_date, meal_type", [startDate, endDate])
+    : query(db, "SELECT * FROM meals ORDER BY meal_date");
+  const cache = {};
+  return rows.map((m) => {
+    const rid = m.meal_recipe_id;
+    const r = rid ? (cache[rid] ??= getRecipe(rid)) : null;
+    if (!r) return { ...m, meal_recipe_id: null, is_custom: false };
+    if (m.is_custom) return { ...m, is_custom: true };
+    return { ...m, is_custom: false, name: r.name, ingredients: r.ingredients, instructions: r.instructions };
+  });
 }
 
 export function getPointsByMember() {
@@ -414,19 +500,8 @@ export function addListItem(listId, content) {
   return id;
 }
 
-export function addMealRecipe(name, ingredients = []) {
-  const id = randomUUID();
-  const now = new Date().toISOString();
-  run(db, "INSERT INTO meal_recipes (id, name, created_at) VALUES (?, ?, ?)", [id, name, now]);
-  for (const ing of ingredients) {
-    run(db, "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)", [
-      randomUUID(),
-      id,
-      ing.name ?? "",
-      ing.quantity ?? "",
-      ing.unit ?? "",
-    ]);
-  }
+export function addMealRecipe(name, ingredients = [], instructions = null) {
+  const id = insertRecipe(name, ingredients, instructions);
   save();
   return id;
 }
@@ -550,41 +625,59 @@ export function deleteList(listId) {
 export function addMeal(data) {
   const id = randomUUID();
   const now = new Date().toISOString();
-  const ingredients = Array.isArray(data.ingredients) ? JSON.stringify(data.ingredients) : data.ingredients ?? null;
-  run(
-    db,
-    "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    [
-      id,
-      data.name,
-      data.recipe_url ?? null,
-      ingredients,
-      data.meal_date,
-      data.meal_type ?? "Dinner",
-      now,
-      data.meal_recipe_id ?? null,
-    ]
-  );
+  let recipeId = data.meal_recipe_id ?? null;
+  if (data.save_to_library && !recipeId) recipeId = insertRecipe(data.name, data.ingredients, data.instructions);
+  if (recipeId && getRecipe(recipeId)) {
+    run(db, "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id, instructions, is_custom) VALUES (?, '', ?, NULL, ?, ?, ?, ?, NULL, 0)", [
+      id, data.recipe_url ?? null, data.meal_date, data.meal_type ?? "Dinner", now, recipeId,
+    ]);
+  } else {
+    const ingredients = Array.isArray(data.ingredients) ? JSON.stringify(data.ingredients) : data.ingredients ?? null;
+    run(db, "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id, instructions, is_custom) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 0)", [
+      id, data.name, data.recipe_url ?? null, ingredients, data.meal_date, data.meal_type ?? "Dinner", now, data.instructions ?? null,
+    ]);
+  }
   save();
   return id;
 }
 
 export function updateMeal(mealId, data) {
+  let row = query(db, "SELECT * FROM meals WHERE id = ?", [mealId])[0];
+  if (!row) return;
   const updates = [];
   const values = [];
-  for (const key of ["name", "meal_date", "meal_type", "recipe_url", "meal_recipe_id"]) {
-    if (data[key] !== undefined) {
-      updates.push(`${key} = ?`);
-      values.push(data[key]);
+  for (const key of ["meal_date", "meal_type", "recipe_url"]) {
+    if (data[key] !== undefined) { updates.push(`${key} = ?`); values.push(data[key]); }
+  }
+  if (data.meal_recipe_id !== undefined) { updates.push("meal_recipe_id = ?"); values.push(data.meal_recipe_id || null); }
+  if (updates.length) {
+    run(db, `UPDATE meals SET ${updates.join(", ")} WHERE id = ?`, [...values, mealId]);
+    row = query(db, "SELECT * FROM meals WHERE id = ?", [mealId])[0];
+  }
+  const touching = data.name !== undefined || data.ingredients !== undefined || data.instructions !== undefined;
+  const r = getRecipe(row.meal_recipe_id);
+  const own = { name: row.name, ingredients: normIngredients(row.ingredients), instructions: row.instructions };
+  if (!r) {
+    if (row.meal_recipe_id) run(db, "UPDATE meals SET meal_recipe_id = NULL WHERE id = ?", [mealId]);
+    if (touching) {
+      storeDetails(mealId, {
+        name: data.name ?? own.name,
+        ingredients: data.ingredients ?? own.ingredients,
+        instructions: data.instructions !== undefined ? data.instructions : own.instructions,
+      }, false);
     }
+    save();
+    return;
   }
-  if (data.ingredients !== undefined) {
-    updates.push("ingredients = ?");
-    values.push(Array.isArray(data.ingredients) ? JSON.stringify(data.ingredients) : data.ingredients);
-  }
-  if (!updates.length) return;
-  values.push(mealId);
-  run(db, `UPDATE meals SET ${updates.join(", ")} WHERE id = ?`, values);
+  if (!touching && !row.is_custom) { save(); return; }
+  const current = row.is_custom ? own : r;
+  const details = {
+    name: data.name ?? current.name,
+    ingredients: data.ingredients ?? current.ingredients,
+    instructions: data.instructions !== undefined ? data.instructions : current.instructions,
+  };
+  if (detailsKey(details) === detailsKey(r)) storeLinked(mealId);
+  else storeDetails(mealId, details, true);
   save();
 }
 
@@ -605,27 +698,35 @@ export function getMealRecipesWithIngredients() {
 }
 
 export function updateMealRecipe(recipeId, data = {}) {
-  const updateMeals = data.update_meals !== false;
-  if (data.name !== undefined) {
-    run(db, "UPDATE meal_recipes SET name = ? WHERE id = ?", [data.name, recipeId]);
-    if (updateMeals) run(db, "UPDATE meals SET name = ? WHERE meal_recipe_id = ?", [data.name, recipeId]);
-  }
+  if (data.name !== undefined) run(db, "UPDATE meal_recipes SET name = ? WHERE id = ?", [data.name, recipeId]);
+  if (data.instructions !== undefined) run(db, "UPDATE meal_recipes SET instructions = ? WHERE id = ?", [data.instructions, recipeId]);
   if (Array.isArray(data.ingredients)) {
     run(db, "DELETE FROM meal_ingredients WHERE recipe_id = ?", [recipeId]);
-    const clean = data.ingredients.map((ing) => ({ name: ing.name ?? "", quantity: ing.quantity ?? "", unit: ing.unit ?? "" }));
-    for (const ing of clean) {
-      run(db, "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)", [
-        randomUUID(), recipeId, ing.name, ing.quantity, ing.unit,
-      ]);
+    for (const ing of normIngredients(data.ingredients)) {
+      run(db, "INSERT INTO meal_ingredients (id, recipe_id, name, quantity, unit) VALUES (?, ?, ?, ?, ?)", [randomUUID(), recipeId, ing.name, ing.quantity, ing.unit]);
     }
-    if (updateMeals) run(db, "UPDATE meals SET ingredients = ? WHERE meal_recipe_id = ?", [JSON.stringify(clean), recipeId]);
   }
+  relinkMatching(recipeId);
   save();
 }
 
-export function deleteMealRecipe(recipeId) {
+export function getMealRecipeUsage(recipeId) {
+  const r = query(db, `SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN is_custom = 1 THEN 1 ELSE 0 END), 0) AS custom,
+    MIN(meal_date) AS first_date, MAX(meal_date) AS last_date FROM meals WHERE meal_recipe_id = ?`, [recipeId])[0] ?? {};
+  return { total: r.total ?? 0, custom: r.custom ?? 0, first_date: r.first_date ?? null, last_date: r.last_date ?? null };
+}
+
+export function deleteMealRecipe(recipeId, plannedMeals = "keep") {
+  if (plannedMeals === "delete") {
+    run(db, "DELETE FROM meals WHERE meal_recipe_id = ?", [recipeId]);
+  } else {
+    const r = getRecipe(recipeId);
+    if (r) {
+      for (const m of query(db, "SELECT id FROM meals WHERE meal_recipe_id = ? AND is_custom = 0", [recipeId])) storeDetails(m.id, r, false);
+    }
+    run(db, "UPDATE meals SET meal_recipe_id = NULL, is_custom = 0 WHERE meal_recipe_id = ?", [recipeId]);
+  }
   run(db, "DELETE FROM meal_ingredients WHERE recipe_id = ?", [recipeId]);
-  run(db, "UPDATE meals SET meal_recipe_id = NULL WHERE meal_recipe_id = ?", [recipeId]);
   run(db, "DELETE FROM meal_recipes WHERE id = ?", [recipeId]);
   save();
 }
