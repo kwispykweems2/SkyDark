@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { format, addDays, startOfDay, startOfWeek, parseISO, isToday } from "date-fns";
 import { DndProvider } from "react-dnd";
 import { TouchBackend } from "react-dnd-touch-backend";
@@ -17,6 +17,10 @@ import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
 
 const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
 const DAYS = 7;
+/** Width of each day column in the planner grid (px). Wider than the screen → the grid scrolls sideways. */
+const DAY_COL_PX = 160;
+/** Width of the pinned meal-type column (px). */
+const MEAL_COL_PX = 96;
 const STORAGE_MEALS = "skydark_meals";
 const STORAGE_RECIPES = "skydark_recipes";
 const STORAGE_WEEK_MODE = "skydark_meals_week_mode";
@@ -94,6 +98,9 @@ function recipesFromSkydark(rows: SkydarkMealRecipe[]): MealRecipe[] {
 }
 
 /** Marks a day that is a custom version of a library meal. */
+/** Meal-type column stays put while the days scroll underneath it. */
+const PINNED_COL = "sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]";
+
 function CustomBadge({ className = "ml-auto" }: { className?: string }) {
   return (
     <span
@@ -437,6 +444,16 @@ export default function MealsView() {
 
   const weekDates = Array.from({ length: DAYS }, (_, i) => addDays(weekStart, i));
 
+  // Grid scrolls sideways. When the week changes, show today's column if it is in
+  // this week, otherwise the first day.
+  const gridScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const todayTh = el.querySelector<HTMLElement>("th[data-today]");
+    el.scrollLeft = todayTh ? Math.max(0, todayTh.offsetLeft - MEAL_COL_PX) : 0;
+  }, [weekStartStr]);
+
   const popularMeals = useMemo((): MealRecipe[] => {
     const useCountByRecipeId: Record<string, number> = {};
     recipes.forEach((r) => {
@@ -505,15 +522,29 @@ export default function MealsView() {
         })}
       </div>
 
-      <div className="hidden md:block overflow-x-auto">
-        <table className="w-full table-fixed border-collapse bg-white rounded-card shadow-skydark overflow-hidden min-w-[600px]">
+      <div
+        ref={gridScrollRef}
+        className="hidden md:block overflow-x-auto overscroll-x-contain snap-x snap-mandatory bg-white rounded-card shadow-skydark"
+        style={{ scrollPaddingLeft: MEAL_COL_PX }}
+      >
+        <table
+          className="table-fixed border-collapse bg-white min-w-full"
+          style={{ width: MEAL_COL_PX + DAYS * DAY_COL_PX }}
+        >
+          <colgroup>
+            <col style={{ width: MEAL_COL_PX }} />
+            {weekDates.map((d) => (
+              <col key={d.toISOString()} style={{ width: DAY_COL_PX }} />
+            ))}
+          </colgroup>
           <thead>
             <tr className="bg-skydark-bg border-b border-gray-200">
-              <th className="p-3 w-24" aria-label="Meal" />
+              <th className={`p-3 bg-skydark-bg ${PINNED_COL}`} aria-label="Meal" />
               {weekDates.map((d) => (
                 <th
                   key={d.toISOString()}
-                  className={`px-1 py-3 text-center text-sm font-semibold ${isToday(d) ? "bg-red-100 text-red-700" : "text-skydark-text"}`}
+                  data-today={isToday(d) ? "" : undefined}
+                  className={`snap-start px-2 py-3 text-center text-sm font-semibold ${isToday(d) ? "bg-red-100 text-red-700" : "text-skydark-text"}`}
                 >
                   {format(d, "EEEE")}
                   <br />
@@ -527,7 +558,7 @@ export default function MealsView() {
           <tbody>
             {MEAL_TYPES.map((mealType) => (
               <tr key={mealType} className="border-b border-gray-100 hover:bg-gray-50">
-                <td className="p-3 text-skydark-text font-medium">{mealType}</td>
+                <td className={`p-3 bg-white text-skydark-text font-medium ${PINNED_COL}`}>{mealType}</td>
                 {weekDates.map((d) => {
                   const dateStr = format(d, "yyyy-MM-dd");
                   const slot = meals.find(
