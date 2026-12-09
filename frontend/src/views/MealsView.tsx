@@ -514,6 +514,52 @@ export default function MealsView() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // Snap to the nearest day edge once scrolling settles. Done in code because the kiosk
+  // browser's CSS scroll snapping picks the last edge crossed instead of the nearest.
+  useEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    let pointerDown = false;
+    let timer = 0;
+    const snap = () => {
+      if (pointerDown) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      const cur = el.scrollLeft;
+      let target = Math.round(cur / dayColPx) * dayColPx;
+      if (Math.abs(max - cur) < Math.abs(target - cur)) target = max; // the very end counts as an edge too
+      target = Math.min(max, Math.max(0, target));
+      if (Math.abs(target - cur) >= 1) el.scrollTo({ left: target, behavior: "smooth" });
+    };
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(snap, 150); // after the last scroll event (incl. fling momentum)
+    };
+    const down = () => {
+      pointerDown = true;
+      window.clearTimeout(timer);
+    };
+    const up = () => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      schedule();
+    };
+    el.addEventListener("scroll", schedule, { passive: true });
+    el.addEventListener("touchstart", down, { passive: true });
+    el.addEventListener("mousedown", down);
+    window.addEventListener("touchend", up);
+    window.addEventListener("touchcancel", up);
+    window.addEventListener("mouseup", up);
+    return () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("scroll", schedule);
+      el.removeEventListener("touchstart", down);
+      el.removeEventListener("mousedown", down);
+      window.removeEventListener("touchend", up);
+      window.removeEventListener("touchcancel", up);
+      window.removeEventListener("mouseup", up);
+    };
+  }, [dayColPx]);
   useEffect(() => {
     const el = gridScrollRef.current;
     if (!el) return;
@@ -592,8 +638,7 @@ export default function MealsView() {
 
       <div
         ref={gridScrollRef}
-        className="hidden md:block overflow-x-auto overscroll-x-contain snap-x snap-mandatory bg-white rounded-card shadow-skydark"
-        style={{ scrollPaddingLeft: MEAL_COL_PX }}
+        className="hidden md:block overflow-x-auto overscroll-x-contain bg-white rounded-card shadow-skydark"
       >
         <table
           className="table-fixed border-collapse bg-white"
@@ -612,7 +657,7 @@ export default function MealsView() {
                 <th
                   key={d.toISOString()}
                   data-today={isToday(d) ? "" : undefined}
-                  className={`snap-start px-2 py-3 text-center text-sm font-semibold ${isToday(d) ? "bg-red-100 text-red-700" : "text-skydark-text"}`}
+                  className={`px-2 py-3 text-center text-sm font-semibold ${isToday(d) ? "bg-red-100 text-red-700" : "text-skydark-text"}`}
                 >
                   {format(d, "EEEE")}
                   <br />

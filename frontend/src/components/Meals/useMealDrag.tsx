@@ -89,7 +89,6 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
             if (x < r.left + EDGE_PX) step = -Math.ceil(((r.left + EDGE_PX - x) / EDGE_PX) * MAX_SCROLL_STEP);
             else if (x > r.right - EDGE_PX) step = Math.ceil(((x - (r.right - EDGE_PX)) / EDGE_PX) * MAX_SCROLL_STEP);
             if (step) {
-              el.style.scrollSnapType = "none"; // snapping fights programmatic scrolling
               el.scrollLeft += step;
               hitTest();
               publish();
@@ -122,8 +121,6 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
         window.clearTimeout(holdTimer);
         cancelAnimationFrame(raf);
         remove();
-        const el = optsRef.current.scrollRef?.current;
-        if (el) el.style.scrollSnapType = "";
         if (active) {
           swallowNextClick();
           setDrag(null);
