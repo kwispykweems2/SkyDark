@@ -6,6 +6,7 @@ import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
 import { useMealDrag, dropAttr } from "../components/Meals/useMealDrag";
 import type { DropCell } from "../components/Meals/useMealDrag";
 import { MealPicture } from "../components/Meals/MealIcons";
+import { usePressHighlight } from "../components/Meals/usePressHighlight";
 import PinPrompt from "../components/Common/PinPrompt";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import { usePinGate } from "../hooks/usePinGate";
@@ -204,6 +205,8 @@ export default function MealsView() {
   const activeCell = !modalOpen ? null : slotForModal ?? (editSlot ? { date: editSlot.date, mealType: editSlot.mealType } : null);
   const isActiveCell = (date: string, mealType: string) =>
     !!activeCell && activeCell.date === date && activeCell.mealType === mealType;
+  // A finger resting on a cell lights it after a short delay; swiping past never does.
+  const { pressed, pressProps } = usePressHighlight();
 
   const openAddModal = (date: string, mealType: string) => {
     runIfUnlocked("meals", () => {
@@ -569,6 +572,13 @@ export default function MealsView() {
   const autoScrolling = useRef(false);
   const [jumpSeq, setJumpSeq] = useState(0);
 
+  /** The first visible day right now, read from the scroll position (leftDay only updates once scrolling settles). */
+  const scrolledLeftDay = useCallback((): string => {
+    const el = gridScrollRef.current;
+    if (!el || el.clientWidth === 0) return leftDayRef.current;
+    return ymd(addDays(parseISO(rangeRef.current.start), Math.round(el.scrollLeft / colRef.current)));
+  }, []);
+
   /** Scroll the grid so `date` is the first visible column (loading days around it as needed). */
   const jumpTo = useCallback((date: string, smooth: boolean) => {
     setRange((r) => ensureRange(r, date, ymd(addDays(parseISO(date), VISIBLE_DAYS - 1))));
@@ -610,8 +620,8 @@ export default function MealsView() {
     let timer = 0;
 
     /** Add a week on a side when the visible days get close to that end of the range. */
-    const extendIfNeeded = () => {
-      if (extending.current || autoScrolling.current || el.clientWidth === 0) return;
+    const extendIfNeeded = (): boolean => {
+      if (extending.current || autoScrolling.current || el.clientWidth === 0) return false;
       const col = colRef.current;
       const r = rangeRef.current;
       const firstVisible = el.scrollLeft / col;
@@ -621,6 +631,7 @@ export default function MealsView() {
         const days = r.days + 7 > MAX_RANGE_DAYS ? r.days : r.days + 7; // drop a week on the right if full
         pendingShiftDays.current += 7;
         setRange({ start: ymd(addDays(parseISO(r.start), -7)), days });
+        return true;
       } else if (r.days - lastVisible < BUFFER_DAYS / 2) {
         extending.current = true;
         if (r.days + 7 > MAX_RANGE_DAYS) {
@@ -629,33 +640,39 @@ export default function MealsView() {
         } else {
           setRange({ start: r.start, days: r.days + 7 });
         }
+        return true;
       }
+      return false;
     };
 
     /** Snap to the nearest day (Next 7 days) or nearest Sunday (Sun–Sat). */
-    const snap = () => {
+    const snap = (): boolean => {
       const col = colRef.current;
       const unit = modeRef.current === "calendar" ? 7 : 1; // range starts on a Sunday
       const max = el.scrollWidth - el.clientWidth;
-      if (max <= 0) return;
+      if (max <= 0) return false;
       const cur = el.scrollLeft;
       const target = Math.min(max, Math.max(0, Math.round(cur / (col * unit)) * unit * col));
       if (Math.abs(target - cur) >= 1) {
         autoScrolling.current = true;
         el.scrollTo({ left: target, behavior: "smooth" });
+        return true;
       }
+      return false;
     };
 
+    /** The header date only changes once the grid has come to rest on a day. */
     const settled = () => {
       autoScrolling.current = false;
       if (pointerDown) return;
-      extendIfNeeded();
-      snap();
+      if (extendIfNeeded()) {
+        timer = window.setTimeout(settled, 50); // re-check after the new week is laid out
+        return;
+      }
+      if (snap()) return; // the glide's own scroll events bring us back here when it stops
+      setLeftDay(scrolledLeftDay());
     };
     const onScroll = () => {
-      const col = colRef.current;
-      const idx = Math.round(el.scrollLeft / col);
-      setLeftDay(ymd(addDays(parseISO(rangeRef.current.start), idx)));
       extendIfNeeded();
       window.clearTimeout(timer);
       timer = window.setTimeout(settled, 150); // after the last scroll event (incl. fling momentum)
@@ -686,7 +703,7 @@ export default function MealsView() {
       window.removeEventListener("touchcancel", up);
       window.removeEventListener("mouseup", up);
     };
-  }, []);
+  }, [scrolledLeftDay]);
 
   const atHome = leftDay === anchorStr;
 
@@ -714,7 +731,7 @@ export default function MealsView() {
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 mb-4">
         <h2 className="text-lg font-semibold">Meals · {format(weekStart, "MMM d")}</h2>
         <div className="flex items-center gap-1">
-          <button className="btn-icon w-12 h-12" aria-label="Previous meal week" onClick={() => jumpTo(ymd(addDays(parseISO(leftDay), -7)), true)}>
+          <button className="btn-icon w-12 h-12" aria-label="Previous meal week" onClick={() => jumpTo(ymd(addDays(parseISO(scrolledLeftDay()), -7)), true)}>
             <ChevronIcon direction="left" />
           </button>
           <button
@@ -738,7 +755,7 @@ export default function MealsView() {
               </>
             )}
           </button>
-          <button className="btn-icon w-12 h-12" aria-label="Next meal week" onClick={() => jumpTo(ymd(addDays(parseISO(leftDay), 7)), true)}>
+          <button className="btn-icon w-12 h-12" aria-label="Next meal week" onClick={() => jumpTo(ymd(addDays(parseISO(scrolledLeftDay()), 7)), true)}>
             <ChevronIcon direction="right" />
           </button>
         </div>
@@ -805,11 +822,15 @@ export default function MealsView() {
           </thead>
           <tbody>
             {MEAL_TYPES.map((mealType) => (
-              <tr key={mealType} className="border-b border-gray-100 hover:bg-gray-50">
+              <tr key={mealType} className="border-b border-gray-100">
                 <td className={`p-3 bg-white text-skydark-text font-medium ${PINNED_COL}`}>{mealType}</td>
                 {rangeDates.map((d) => {
                   const dateStr = format(d, "yyyy-MM-dd");
                   const slot = slotAt(dateStr, mealType);
+                  const cellKey = dateStr + "|" + mealType;
+                  const drag = slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : null;
+                  const press = pressProps(cellKey);
+                  const lit = isActiveCell(dateStr, mealType) || pressed === cellKey;
                   return (
                     <td key={dateStr + mealType} className={`p-2 align-top ${isToday(d) ? "bg-red-100" : ""}`}>
                       <DropTargetMealCell
@@ -819,9 +840,17 @@ export default function MealsView() {
                       >
                         <button
                           type="button"
-                          {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})}
-                          className={`w-full min-h-[60px] rounded-card border-2 border-dashed hover:border-skydark-accent hover:bg-[#ebf5f9] text-sm hover:text-skydark-accent transition-colors text-left px-2 py-2 flex items-center gap-2 ${
-                            isActiveCell(dateStr, mealType)
+                          {...drag}
+                          onTouchStart={(e) => {
+                            press.onTouchStart(e);
+                            drag?.onTouchStart(e);
+                          }}
+                          onMouseDown={(e) => {
+                            press.onMouseDown(e);
+                            drag?.onMouseDown(e);
+                          }}
+                          className={`w-full min-h-[60px] rounded-card border-2 border-dashed text-sm transition-colors text-left px-2 py-2 flex items-center gap-2 ${
+                            lit
                               ? "border-skydark-accent bg-[#ebf5f9] text-skydark-accent"
                               : "border-gray-200 bg-white text-skydark-text-secondary"
                           } ${isDraggedMeal(slot) ? "opacity-50" : ""}`}
