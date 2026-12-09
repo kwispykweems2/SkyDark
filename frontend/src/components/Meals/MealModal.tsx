@@ -292,6 +292,12 @@ export default function MealModal({
           ? editSlot?.name ?? "Meal"
           : "Edit meal"
         : "Add meal";
+  // Which day and meal this dialog is for, e.g. "Wednesday, December 9 · Breakfast".
+  const slotContext = slotForModal ?? (editSlot ? { date: editSlot.date, mealType: editSlot.mealType } : null);
+  const subtitle =
+    slotContext && !deleteTarget
+      ? `${format(parseISO(slotContext.date), "EEEE, MMMM d")} · ${slotContext.mealType}`
+      : undefined;
   const showSearchAndResults = !deleteTarget && !isEdit && !isViewRecipe && slotForModal && !showAddForm;
   const showView = !deleteTarget && isEdit && viewMode;
   const showViewRecipe = !deleteTarget && isViewRecipe && viewRecipe && viewRecipeViewMode;
@@ -337,6 +343,7 @@ export default function MealModal({
       open={open}
       onClose={onClose}
       title={title}
+      subtitle={subtitle}
       variant="slideRight"
       rightAction={
         (showView && editSlot) || (showViewRecipe && viewRecipe) ? (

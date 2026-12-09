@@ -144,6 +144,11 @@ export default function MealsView() {
   const [editSlot, setEditSlot] = useState<MealSlot | null>(null);
   const [viewRecipe, setViewRecipe] = useState<MealRecipe | null>(null);
 
+  // The planner cell whose dialog is open stays highlighted until the dialog closes.
+  const activeCell = !modalOpen ? null : slotForModal ?? (editSlot ? { date: editSlot.date, mealType: editSlot.mealType } : null);
+  const isActiveCell = (date: string, mealType: string) =>
+    !!activeCell && activeCell.date === date && activeCell.mealType === mealType;
+
   const openAddModal = (date: string, mealType: string) => {
     runIfUnlocked("meals", () => {
       setSlotForModal({ date, mealType });
@@ -449,7 +454,7 @@ export default function MealsView() {
             <h3 className="font-semibold mb-2">{format(day, "EEEE, MMM d")}</h3>
             {MEAL_TYPES.map(mealType => {
               const slot = meals.find(m => m.date === date && m.mealType === mealType);
-              return <button key={mealType} className="w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center" onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
+              return <button key={mealType} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) ? "bg-skydark-accent-bg text-skydark-accent" : ""}`} onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
                 <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
                 <span className="min-w-0 break-words font-medium">{slot?.name || "+ Add meal"}</span>
                 {slot?.isCustom && <CustomBadge />}
@@ -496,7 +501,11 @@ export default function MealsView() {
                       >
                         <button
                           type="button"
-                          className="w-full min-h-[60px] rounded-card border-2 border-dashed border-gray-200 hover:border-skydark-accent hover:bg-skydark-accent-bg text-sm text-skydark-text-secondary hover:text-skydark-accent transition-colors text-left px-2 py-2 flex items-center gap-2"
+                          className={`w-full min-h-[60px] rounded-card border-2 border-dashed hover:border-skydark-accent hover:bg-skydark-accent-bg text-sm hover:text-skydark-accent transition-colors text-left px-2 py-2 flex items-center gap-2 ${
+                            isActiveCell(dateStr, mealType)
+                              ? "border-skydark-accent bg-skydark-accent-bg text-skydark-accent"
+                              : "border-gray-200 text-skydark-text-secondary"
+                          }`}
                           onClick={() => (slot ? openEditModal(slot) : openAddModal(dateStr, mealType))}
                         >
                           {slot ? (

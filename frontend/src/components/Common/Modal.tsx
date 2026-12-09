@@ -12,9 +12,11 @@ interface ModalProps {
   variant?: ModalVariant;
   /** Optional action (e.g. Edit icon) shown in the header next to the title. */
   rightAction?: ReactNode;
+  /** Optional smaller line shown under the title (e.g. date and meal). */
+  subtitle?: ReactNode;
 }
 
-export default function Modal({ open, onClose, title, children, variant = "center", rightAction }: ModalProps) {
+export default function Modal({ open, onClose, title, children, variant = "center", rightAction, subtitle }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -116,9 +118,14 @@ export default function Modal({ open, onClose, title, children, variant = "cente
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
                 </button>
-                <h2 id={titleId} className="text-lg font-semibold text-skydark-text text-center min-w-0">
-                  {title}
-                </h2>
+                <div className="min-w-0 text-center">
+                  <h2 id={titleId} className="text-lg font-semibold text-skydark-text">
+                    {title}
+                  </h2>
+                  {subtitle && (
+                    <p className="text-sm text-skydark-text-secondary truncate">{subtitle}</p>
+                  )}
+                </div>
                 <div className="w-11 flex justify-end">{rightAction ?? null}</div>
               </div>
               <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-auto overscroll-contain flex-1 min-h-0">{children}</div>
