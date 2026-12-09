@@ -24,7 +24,16 @@ export default function Modal({ open, onClose, title, children, variant = "cente
     const previous = document.activeElement as HTMLElement | null;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const timer = window.setTimeout(() => dialogRef.current?.focus(), 0);
+    // Initial focus: keep a field that already took focus (autoFocus), otherwise
+    // focus a [data-autofocus] field, otherwise the dialog itself. Stealing focus
+    // from an autofocused text field made the on-screen keyboard flash and close.
+    const timer = window.setTimeout(() => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+      const preferred = dialog.querySelector<HTMLElement>("[data-autofocus]");
+      (preferred ?? dialog).focus();
+    }, 0);
     const handleKey = (e: KeyboardEvent) => {
       const dialog = dialogRef.current;
       const dialogs = document.querySelectorAll('[role="dialog"]');

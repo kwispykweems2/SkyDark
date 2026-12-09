@@ -586,6 +586,7 @@ export default function MealModal({
                 className="input-skydark"
                 placeholder="Search library..."
                 autoFocus
+                data-autofocus
               />
             </div>
             <div className="flex-1 min-h-0 overflow-auto mb-3" style={{ maxHeight: "70vh" }}>
