@@ -711,7 +711,7 @@ export default function MealModal({
                   + Add ingredient
                 </button>
               </div>
-              <div className="space-y-2 max-h-72 overflow-auto">
+              <div className="space-y-2 max-h-72 overflow-auto p-0.5">
                 {ingredients.map((ing, idx) => {
                   const d = compare ? diffIngredient(ing, libMap) : null;
                   const key = `ing:${ingredientKey(ing.name)}`;
