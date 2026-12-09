@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { format, addDays, startOfDay, startOfWeek, parseISO } from "date-fns";
+import { format, addDays, startOfDay, startOfWeek, parseISO, isToday } from "date-fns";
 import { DndProvider } from "react-dnd";
 import { TouchBackend } from "react-dnd-touch-backend";
 import MealModal from "../components/Meals/MealModal";
@@ -94,10 +94,10 @@ function recipesFromSkydark(rows: SkydarkMealRecipe[]): MealRecipe[] {
 }
 
 /** Marks a day that is a custom version of a library meal. */
-function CustomBadge() {
+function CustomBadge({ className = "ml-auto" }: { className?: string }) {
   return (
     <span
-      className="ml-auto shrink-0 rounded-full bg-amber-100 text-amber-900 text-[10px] font-semibold px-1.5 py-0.5"
+      className={`${className} shrink-0 rounded-full bg-amber-100 text-amber-900 text-[10px] font-semibold px-1.5 py-0.5`}
       title="Custom version of a library meal"
     >
       custom
@@ -471,13 +471,6 @@ export default function MealsView() {
               if (weekOffset !== 0) setWeekOffset(0);
               else setWeekMode((m) => (m === "rolling" ? "calendar" : "rolling"));
             }}
-            title={
-              weekOffset !== 0
-                ? "Go back to the current week"
-                : weekMode === "rolling"
-                  ? "Showing 7 days from today. Tap to show Sunday–Saturday."
-                  : "Showing Sunday–Saturday. Tap to show 7 days from today."
-            }
           >
             {weekOffset !== 0 ? (
               weekMode === "rolling" ? "Back to today" : "Back to this week"
@@ -513,16 +506,16 @@ export default function MealsView() {
       </div>
 
       <div className="hidden md:block overflow-x-auto">
-        <table className="w-full border-collapse bg-white rounded-card shadow-skydark overflow-hidden min-w-[600px]">
+        <table className="w-full table-fixed border-collapse bg-white rounded-card shadow-skydark overflow-hidden min-w-[600px]">
           <thead>
             <tr className="bg-skydark-bg border-b border-gray-200">
               <th className="p-3 w-24" aria-label="Meal" />
               {weekDates.map((d) => (
                 <th
                   key={d.toISOString()}
-                  className="p-3 text-center text-sm font-semibold text-skydark-text min-w-[120px]"
+                  className={`px-1 py-3 text-center text-sm font-semibold ${isToday(d) ? "bg-red-100 text-red-700" : "text-skydark-text"}`}
                 >
-                  {format(d, "EEE")}
+                  {format(d, "EEEE")}
                   <br />
                   <span className="text-skydark-text-secondary font-normal">
                     {format(d, "MMM d")}
@@ -541,7 +534,7 @@ export default function MealsView() {
                     (m) => m.date === dateStr && m.mealType === mealType
                   );
                   return (
-                    <td key={dateStr + mealType} className="p-2 align-top">
+                    <td key={dateStr + mealType} className={`p-2 align-top ${isToday(d) ? "bg-red-100" : ""}`}>
                       <DropTargetMealCell
                         date={dateStr}
                         mealType={mealType}
@@ -549,10 +542,10 @@ export default function MealsView() {
                       >
                         <button
                           type="button"
-                          className={`w-full min-h-[60px] rounded-card border-2 border-dashed hover:border-skydark-accent hover:bg-skydark-accent-bg text-sm hover:text-skydark-accent transition-colors text-left px-2 py-2 flex items-center gap-2 ${
+                          className={`w-full min-h-[60px] rounded-card border-2 border-dashed hover:border-skydark-accent hover:bg-[#ebf5f9] text-sm hover:text-skydark-accent transition-colors text-left px-2 py-2 flex items-center gap-2 ${
                             isActiveCell(dateStr, mealType)
-                              ? "border-skydark-accent bg-skydark-accent-bg text-skydark-accent"
-                              : "border-gray-200 text-skydark-text-secondary"
+                              ? "border-skydark-accent bg-[#ebf5f9] text-skydark-accent"
+                              : "border-gray-200 bg-white text-skydark-text-secondary"
                           }`}
                           onClick={() => (slot ? openEditModal(slot) : openAddModal(dateStr, mealType))}
                         >
@@ -564,10 +557,12 @@ export default function MealsView() {
                                 className="w-8 h-8 rounded shrink-0"
                                 iconClassName="w-5 h-5"
                               />
-                              <span className="text-skydark-text font-medium truncate">
-                                {slot.name}
+                              <span className="min-w-0 flex-1 flex flex-col items-start gap-0.5">
+                                <span className="text-skydark-text font-medium break-words [overflow-wrap:anywhere] leading-snug">
+                                  {slot.name}
+                                </span>
+                                {slot.isCustom && <CustomBadge className="" />}
                               </span>
-                              {slot.isCustom && <CustomBadge />}
                             </>
                           ) : (
                             "+ Add"
