@@ -291,7 +291,7 @@ export default function MealModal({
         ? viewMode
           ? editSlot?.name ?? "Meal"
           : "Edit meal"
-        : "Add meal";
+        : "Add Meal";
   // Which day and meal this dialog is for, e.g. "Wednesday, December 9 · Breakfast".
   const slotContext = slotForModal ?? (editSlot ? { date: editSlot.date, mealType: editSlot.mealType } : null);
   const subtitle =
@@ -596,6 +596,13 @@ export default function MealModal({
                 data-autofocus
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setShowAddForm(true)}
+              className="w-full shrink-0 mb-3 py-3 rounded-xl border-2 border-dashed border-gray-300 hover:border-skydark-accent hover:bg-skydark-accent-bg text-skydark-accent font-medium transition-colors"
+            >
+              + New Meal
+            </button>
             <div className="flex-1 min-h-0 overflow-auto mb-3" style={{ maxHeight: "70vh" }}>
               <div className="grid grid-cols-2 gap-2">
                 {filteredRecipes.map((r) => (
@@ -621,13 +628,6 @@ export default function MealModal({
                 <p className="text-sm text-skydark-text-secondary py-2">No matches</p>
               )}
             </div>
-            <button
-              type="button"
-              onClick={() => setShowAddForm(true)}
-              className="w-full py-3 rounded-xl border-2 border-dashed border-gray-300 hover:border-skydark-accent hover:bg-skydark-accent-bg text-skydark-accent font-medium transition-colors"
-            >
-              + Add Meal
-            </button>
           </>
         )}
 
