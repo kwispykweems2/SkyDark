@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { useDrag } from "react-dnd";
 import type { MealRecipe } from "../../types/meals";
+import { MealPicture } from "./MealIcons";
 
 export const MEAL_RECIPE_TYPE = "meal-recipe";
 
@@ -46,17 +47,12 @@ export default function DraggableMealCard({ recipe, onRecipeClick }: DraggableMe
       style={{ opacity: isDragging ? 0.5 : 1 }}
     >
       <div className="aspect-square w-full bg-gray-100">
-        {recipe.imageUrl ? (
-          <img
-            src={recipe.imageUrl}
-            alt=""
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-2xl text-gray-400">
-            🍽️
-          </div>
-        )}
+        <MealPicture
+          imageUrl={recipe.imageUrl}
+          seed={recipe.id}
+          className="w-full h-full"
+          iconClassName="w-1/2 h-1/2"
+        />
       </div>
       <p className="p-2 text-xs font-medium text-skydark-text text-center line-clamp-2 break-words min-h-[2rem]" title={recipe.name}>
         {recipe.name}

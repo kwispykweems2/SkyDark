@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useMemo } from "react";
 import { format, parseISO } from "date-fns";
 import Modal from "../Common/Modal";
 import CloseIcon from "../Common/CloseIcon";
+import { PencilIcon, MealPicture } from "./MealIcons";
 import type { MealIngredient, MealRecipe, MealSlot } from "../../types/meals";
 import {
   applyToLibrary,
@@ -357,8 +358,9 @@ export default function MealModal({
             }}
             className="btn-ghost"
             aria-label="Edit meal"
+            title="Edit"
           >
-            Edit
+            <PencilIcon className="w-5 h-5" />
           </button>
         ) : undefined
       }
@@ -441,15 +443,14 @@ export default function MealModal({
 
         {showViewRecipe && viewRecipe && (
           <div className="flex flex-col h-full min-h-0">
-            {viewRecipe.imageUrl && (
-              <div className="mb-3 shrink-0">
-                <img
-                  src={viewRecipe.imageUrl}
-                  alt=""
-                  className="w-full h-32 object-cover rounded-xl"
-                />
-              </div>
-            )}
+            <div className="mb-3 shrink-0">
+              <MealPicture
+                imageUrl={viewRecipe.imageUrl}
+                seed={viewRecipe.id}
+                className={`w-full ${viewRecipe.imageUrl ? "h-32" : "h-20"} rounded-xl`}
+                iconClassName="w-12 h-12"
+              />
+            </div>
             <div className="flex-1 min-h-0 overflow-auto">
               <div className="mb-3">
                 <p className="text-xs font-medium text-skydark-text-secondary uppercase tracking-wide mb-1.5">
@@ -501,15 +502,14 @@ export default function MealModal({
                   : <>From the meal library. Library changes show up here automatically.</>}
               </p>
             )}
-            {editSlot.imageUrl && (
-              <div className="mb-3 shrink-0">
-                <img
-                  src={editSlot.imageUrl}
-                  alt=""
-                  className="w-full h-32 object-cover rounded-xl"
-                />
-              </div>
-            )}
+            <div className="mb-3 shrink-0">
+              <MealPicture
+                imageUrl={editSlot.imageUrl}
+                seed={editSlot.recipeId ?? editSlot.id}
+                className={`w-full ${editSlot.imageUrl ? "h-32" : "h-20"} rounded-xl`}
+                iconClassName="w-12 h-12"
+              />
+            </div>
             <div className="flex-1 min-h-0 overflow-auto">
               <div className="mb-3">
                 <p className="text-xs font-medium text-skydark-text-secondary uppercase tracking-wide mb-1.5">
@@ -597,17 +597,12 @@ export default function MealModal({
                     onClick={() => handleSelectRecipe(r)}
                     className="flex items-center gap-2 p-2 rounded-lg border border-gray-200 hover:border-skydark-accent hover:bg-skydark-accent-bg text-left transition-colors"
                   >
-                    {r.imageUrl ? (
-                      <img
-                        src={r.imageUrl}
-                        alt=""
-                        className="w-10 h-10 rounded object-cover shrink-0"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded bg-gray-100 shrink-0 flex items-center justify-center text-gray-400 text-base">
-                        🍽️
-                      </div>
-                    )}
+                    <MealPicture
+                      imageUrl={r.imageUrl}
+                      seed={r.id}
+                      className="w-10 h-10 rounded shrink-0"
+                      iconClassName="w-6 h-6"
+                    />
                     <span className="font-medium text-skydark-text text-sm truncate flex-1 min-w-0">
                       {r.name}
                     </span>

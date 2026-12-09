@@ -5,6 +5,7 @@ import { TouchBackend } from "react-dnd-touch-backend";
 import MealModal from "../components/Meals/MealModal";
 import DraggableMealCard from "../components/Meals/DraggableMealCard";
 import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
+import { MealPicture } from "../components/Meals/MealIcons";
 import PinPrompt from "../components/Common/PinPrompt";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import { usePinGate } from "../hooks/usePinGate";
@@ -500,13 +501,12 @@ export default function MealsView() {
                         >
                           {slot ? (
                             <>
-                              {slot.imageUrl && (
-                                <img
-                                  src={slot.imageUrl}
-                                  alt=""
-                                  className="w-8 h-8 rounded object-cover shrink-0"
-                                />
-                              )}
+                              <MealPicture
+                                imageUrl={slot.imageUrl}
+                                seed={slot.recipeId ?? slot.id}
+                                className="w-8 h-8 rounded shrink-0"
+                                iconClassName="w-5 h-5"
+                              />
                               <span className="text-skydark-text font-medium truncate">
                                 {slot.name}
                               </span>
