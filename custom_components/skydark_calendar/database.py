@@ -1353,20 +1353,24 @@ class SkydarkDatabase:
             conn.execute("DELETE FROM meal_recipes WHERE id = ?", (recipe_id,))
 
     def get_shopping_list(self, start_date: str, end_date: str) -> list[dict]:
-        """Aggregate ingredients from meals in date range; each row has name, quantity, unit, meal_date, meal_name."""
-        with self._connection() as conn:
-            cur = conn.execute(
-                """
-                SELECT mi.name, mi.quantity, mi.unit, m.meal_date, m.meal_type, m.name AS meal_name
-                FROM meals m
-                JOIN meal_recipes mr ON m.meal_recipe_id = mr.id
-                JOIN meal_ingredients mi ON mi.recipe_id = mr.id
-                WHERE m.meal_date >= ? AND m.meal_date <= ?
-                ORDER BY mi.name, m.meal_date
-                """,
-                (start_date, end_date),
-            )
-            return [dict(row) for row in cur.fetchall()]
+        """Ingredients of the meals planned in a date range.
+
+        Each row has name, quantity, unit, meal_date, meal_type and meal_name. Uses the
+        details each day actually shows (library meal, custom version or one-off meal).
+        """
+        rows: list[dict] = []
+        for meal in self.get_meals(start_date, end_date):
+            for ing in self._norm_ingredients(meal.get("ingredients")):
+                rows.append(
+                    {
+                        **ing,
+                        "meal_date": meal.get("meal_date"),
+                        "meal_type": meal.get("meal_type"),
+                        "meal_name": meal.get("name") or "",
+                    }
+                )
+        rows.sort(key=lambda r: (r["name"].lower(), r["meal_date"] or ""))
+        return rows
 
     # App settings (e.g. PIN hash)
     def get_settings(self) -> dict[str, str]:

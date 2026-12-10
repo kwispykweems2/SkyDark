@@ -122,12 +122,13 @@ function recipesFromSkydark(rows: SkydarkMealRecipe[]): MealRecipe[] {
   }));
 }
 
-/** Marks a day that is a custom version of a library meal. */
+/** What is being dragged: a library meal from the popular row, or a planned meal. */
 type MealDragPayload = { kind: "recipe"; recipe: MealRecipe } | { kind: "meal"; meal: MealSlot };
 
 /** Meal-type column stays put while the days scroll underneath it. */
 const PINNED_COL = "sticky left-0 z-10 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.15)]";
 
+/** Marks a day that is a custom version of a library meal. */
 function CustomBadge({ className = "ml-auto" }: { className?: string }) {
   return (
     <span
@@ -540,6 +541,9 @@ export default function MealsView() {
     </>
   );
   const isDraggedMeal = (slot?: MealSlot) => !!slot && dragging?.kind === "meal" && dragging.meal.id === slot.id;
+  /** Drop highlight for a cell. The dragged meal's own cell shows none (it is where the meal already is). */
+  const cellOver = (date: string, mealType: string) =>
+    dragging?.kind === "meal" && dragging.meal.date === date && dragging.meal.mealType === mealType ? null : overState(date, mealType);
 
   // ---- Continuous sideways scrolling of the grid ----
   // Day columns are sized so VISIBLE_DAYS fit next to the meal column.
@@ -677,10 +681,15 @@ export default function MealsView() {
       window.clearTimeout(timer);
       timer = window.setTimeout(settled, 150); // after the last scroll event (incl. fling momentum)
     };
+    // Any finger or mouse button down anywhere holds back the settle/snap, so the grid never
+    // moves under a meal being dragged in from the popular row. A touch on the grid itself
+    // also takes over from a programmatic glide.
     const down = () => {
       pointerDown = true;
-      autoScrolling.current = false;
       window.clearTimeout(timer);
+    };
+    const downOnGrid = () => {
+      autoScrolling.current = false;
     };
     const up = () => {
       if (!pointerDown) return;
@@ -689,16 +698,20 @@ export default function MealsView() {
       timer = window.setTimeout(settled, 150);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("touchstart", down, { passive: true });
-    el.addEventListener("mousedown", down);
+    el.addEventListener("touchstart", downOnGrid, { passive: true });
+    el.addEventListener("mousedown", downOnGrid);
+    window.addEventListener("touchstart", down, { capture: true, passive: true });
+    window.addEventListener("mousedown", down, { capture: true });
     window.addEventListener("touchend", up);
     window.addEventListener("touchcancel", up);
     window.addEventListener("mouseup", up);
     return () => {
       window.clearTimeout(timer);
       el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("touchstart", down);
-      el.removeEventListener("mousedown", down);
+      el.removeEventListener("touchstart", downOnGrid);
+      el.removeEventListener("mousedown", downOnGrid);
+      window.removeEventListener("touchstart", down, { capture: true });
+      window.removeEventListener("mousedown", down, { capture: true });
       window.removeEventListener("touchend", up);
       window.removeEventListener("touchcancel", up);
       window.removeEventListener("mouseup", up);
@@ -769,7 +782,7 @@ export default function MealsView() {
             <h3 className="font-semibold mb-2">{format(day, "EEEE, MMM d")}</h3>
             {MEAL_TYPES.map(mealType => {
               const slot = slotAt(date, mealType);
-              const over = overState(date, mealType);
+              const over = cellOver(date, mealType);
               return <button key={mealType} data-meal-drop={dropAttr(date, mealType)} {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) || over === "ok" ? "bg-skydark-accent-bg text-skydark-accent" : over === "blocked" ? "bg-red-50" : ""} ${isDraggedMeal(slot) ? "opacity-50" : ""}`} onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
                 <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
                 {slot && (
@@ -836,7 +849,7 @@ export default function MealsView() {
                       <DropTargetMealCell
                         date={dateStr}
                         mealType={mealType}
-                        over={overState(dateStr, mealType)}
+                        over={cellOver(dateStr, mealType)}
                       >
                         <button
                           type="button"
