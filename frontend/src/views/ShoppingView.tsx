@@ -10,7 +10,114 @@ import type { ShoppingListItem } from "../types/shopping";
 const STORAGE_MEALS = "skydark_meals";
 const STORAGE_SHOPPING_CHECKED = "skydark_shopping_checked";
 
+const STORAGE_LAYOUT = "skydark_mealprep_layout";
+
 type TabId = "meals" | "ingredients";
+
+/** Layout options being trialled on the kiosk. Remove the losers once one is picked. */
+type LayoutId = "list" | "tiles" | "grouped";
+
+const LAYOUTS: { id: LayoutId; label: string }[] = [
+  { id: "list", label: "List" },
+  { id: "tiles", label: "Tiles" },
+  { id: "grouped", label: "Grouped" },
+];
+
+const MEAL_TYPE_ORDER = ["breakfast", "lunch", "dinner", "snacks"];
+
+function mealTypeRank(mealType: string): number {
+  const i = MEAL_TYPE_ORDER.indexOf(mealType.toLowerCase());
+  return i === -1 ? MEAL_TYPE_ORDER.length : i;
+}
+
+function loadLayout(): LayoutId {
+  const raw = localStorage.getItem(STORAGE_LAYOUT);
+  return raw === "tiles" || raw === "grouped" ? raw : "list";
+}
+
+/** Parse "2", "1.5", "1/2", "1 1/2" into a number; null when not numeric. */
+function parseQuantity(q: string): number | null {
+  const t = q.trim();
+  if (!t) return null;
+  const mixed = t.match(/^(\d+)\s+(\d+)\/(\d+)$/);
+  if (mixed) return Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]);
+  const frac = t.match(/^(\d+)\/(\d+)$/);
+  if (frac) return Number(frac[1]) / Number(frac[2]);
+  return /^\d*\.?\d+$/.test(t) ? Number(t) : null;
+}
+
+function formatNumber(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+}
+
+/** "3 cups + 2 tbsp + a pinch": adds numeric amounts that share a unit. */
+function quantitySummary(items: { quantity: string; unit: string }[]): string {
+  const totals = new Map<string, { unit: string; total: number }>();
+  const other: string[] = [];
+  items.forEach(({ quantity, unit }) => {
+    const n = parseQuantity(quantity);
+    if (n === null) {
+      const text = `${quantity} ${unit}`.trim();
+      if (text) other.push(text);
+      return;
+    }
+    const key = unit.toLowerCase();
+    const cur = totals.get(key);
+    if (cur) cur.total += n;
+    else totals.set(key, { unit, total: n });
+  });
+  const parts = Array.from(totals.values()).map(({ unit, total }) =>
+    `${formatNumber(total)} ${unit}`.trim()
+  );
+  return [...parts, ...other].join(" + ");
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <span
+      className={`shrink-0 text-skydark-text-secondary transition-transform ${open ? "rotate-180" : ""}`}
+      aria-hidden
+    >
+      ▼
+    </span>
+  );
+}
+
+function CheckCircle({ on, partial = false }: { on: boolean; partial?: boolean }) {
+  const filled = on || partial;
+  return (
+    <span
+      className="w-6 h-6 rounded-full border-2 flex items-center justify-center"
+      style={{
+        borderColor: filled ? "#9EE5CC" : "#D1D5DB",
+        backgroundColor: on ? "#9EE5CC" : "white",
+      }}
+    >
+      {on && <span className="text-white text-sm font-bold">✓</span>}
+      {!on && partial && <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: "#9EE5CC" }} />}
+    </span>
+  );
+}
+
+function MealIngredientList({ meal }: { meal: MealSlot }) {
+  if (!meal.ingredients?.length) {
+    return <p className="text-sm text-skydark-text-secondary">No ingredients for this meal.</p>;
+  }
+  return (
+    <ul className="space-y-1.5">
+      {meal.ingredients.map((ing, idx) => (
+        <li key={idx} className="flex items-baseline justify-between gap-3 text-sm text-skydark-text">
+          <span className="font-medium min-w-0">{ing.name.trim()}</span>
+          {(ing.quantity?.trim() || ing.unit?.trim()) && (
+            <span className="text-skydark-text-secondary shrink-0">
+              {ing.quantity?.trim()} {ing.unit?.trim()}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 interface GroupedIngredientItem {
   id: string;
@@ -111,6 +218,7 @@ export default function ShoppingView() {
   const [activeTab, setActiveTab] = useState<TabId>("meals");
   const [expandedMealId, setExpandedMealId] = useState<string | null>(null);
   const [expandedIngredientKey, setExpandedIngredientKey] = useState<string | null>(null);
+  const [layout, setLayout] = useState<LayoutId>(loadLayout);
 
   useEffect(() => {
     if (location.pathname === "/shopping" && !skydark?.data?.connection) setLocalMeals(loadMeals());
@@ -123,7 +231,7 @@ export default function ShoppingView() {
   const mealsInRange = useMemo((): MealSlot[] => {
     return meals
       .filter((m) => m.date >= startDate && m.date <= endDate)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.mealType.localeCompare(b.mealType));
+      .sort((a, b) => a.date.localeCompare(b.date) || mealTypeRank(a.mealType) - mealTypeRank(b.mealType));
   }, [meals, startDate, endDate]);
 
   const shoppingList = useMemo((): ShoppingListItem[] => {
@@ -174,12 +282,27 @@ export default function ShoppingView() {
     return Array.from(map.values());
   }, [mealsInRange]);
 
-  const toggleItem = (id: string) => {
+  const setItems = (ids: string[], value: boolean) => {
+    const apply = () =>
+      setChecked((prev) => {
+        const next = { ...prev };
+        ids.forEach((id) => {
+          next[id] = value;
+        });
+        return next;
+      });
     if (isFeatureLocked("mealprep")) {
-      runAfterPin(() => setChecked((prev) => ({ ...prev, [id]: !prev[id] })));
+      runAfterPin(apply);
       return;
     }
-    setChecked((prev) => ({ ...prev, [id]: !prev[id] }));
+    apply();
+  };
+
+  const toggleItem = (id: string) => setItems([id], !checked[id]);
+
+  const toggleGroup = (group: GroupedIngredient) => {
+    const ids = group.items.map((i) => i.id);
+    setItems(ids, !ids.every((id) => checked[id]));
   };
 
   const toggleExpanded = (mealId: string) => {
@@ -188,6 +311,260 @@ export default function ShoppingView() {
 
   const toggleExpandedIngredient = (key: string) => {
     setExpandedIngredientKey((prev) => (prev === key ? null : key));
+  };
+
+  const chooseLayout = (id: LayoutId) => {
+    setLayout(id);
+    localStorage.setItem(STORAGE_LAYOUT, id);
+  };
+
+  const mealsByDay = useMemo(() => {
+    const days: { date: string; meals: MealSlot[] }[] = [];
+    mealsInRange.forEach((m) => {
+      const last = days[days.length - 1];
+      if (last && last.date === m.date) last.meals.push(m);
+      else days.push({ date: m.date, meals: [m] });
+    });
+    return days;
+  }, [mealsInRange]);
+
+  const sortedGroups = useMemo(
+    () => [...groupedIngredients].sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    [groupedIngredients]
+  );
+
+  const boughtCount = shoppingList.filter((i) => i.checked).length;
+
+  const dayLabel = (date: string) => format(new Date(date + "T12:00:00"), "EEE, MMM d");
+
+  /* ---------- Meals tab ---------- */
+
+  const renderMealRow = (meal: MealSlot) => {
+    const isExpanded = expandedMealId === meal.id;
+    return (
+      <li key={meal.id} className="rounded-card bg-white shadow-skydark overflow-hidden">
+        <button
+          type="button"
+          onClick={() => toggleExpanded(meal.id)}
+          className="w-full flex items-center justify-between gap-2 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
+        >
+          <span className="font-medium text-skydark-text truncate">{meal.name}</span>
+          <span className="flex items-center gap-2 shrink-0">
+            <span className="text-sm text-skydark-text-secondary">
+              {dayLabel(meal.date)} · {meal.mealType}
+            </span>
+            <Chevron open={isExpanded} />
+          </span>
+        </button>
+        {isExpanded && (
+          <div className="border-t border-gray-100 bg-gray-50/50 px-3 py-3">
+            <MealIngredientList meal={meal} />
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  const renderMealTile = (meal: MealSlot, showDate: boolean, extraClass = "") => {
+    const isExpanded = expandedMealId === meal.id;
+    const count = meal.ingredients?.length ?? 0;
+    return (
+      <li key={meal.id} className={`rounded-card bg-white shadow-skydark overflow-hidden ${extraClass}`}>
+        <button
+          type="button"
+          onClick={() => toggleExpanded(meal.id)}
+          className="w-full flex flex-col gap-1 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
+        >
+          <span className="text-xs font-medium uppercase tracking-wide text-skydark-text-secondary">
+            {showDate ? `${dayLabel(meal.date)} · ${meal.mealType}` : meal.mealType}
+          </span>
+          <span className="font-medium text-skydark-text line-clamp-2">{meal.name}</span>
+          <span className="flex items-center justify-between gap-2 text-sm text-skydark-text-secondary">
+            <span>
+              {count} {count === 1 ? "ingredient" : "ingredients"}
+            </span>
+            <Chevron open={isExpanded} />
+          </span>
+        </button>
+        {isExpanded && (
+          <div className="border-t border-gray-100 bg-gray-50/50 px-3 py-3">
+            <MealIngredientList meal={meal} />
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  const renderMeals = () => {
+    if (layout === "tiles") {
+      return (
+        <ul
+          className="grid gap-3 items-start"
+          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(15rem, 1fr))" }}
+        >
+          {mealsInRange.map((m) => renderMealTile(m, true))}
+        </ul>
+      );
+    }
+    if (layout === "grouped") {
+      return (
+        <div className="space-y-4">
+          {mealsByDay.map((day) => (
+            <section key={day.date}>
+              <h3 className="text-sm font-semibold text-skydark-text mb-2">
+                {format(new Date(day.date + "T12:00:00"), "EEEE, MMM d")}
+              </h3>
+              <ul className="flex flex-wrap items-start gap-3">
+                {day.meals.map((m) => renderMealTile(m, false, "w-64"))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      );
+    }
+    return <ul className="space-y-2 max-w-2xl">{mealsInRange.map(renderMealRow)}</ul>;
+  };
+
+  /* ---------- Total ingredients tab ---------- */
+
+  const renderGroupItems = (group: GroupedIngredient) => (
+    <div className="border-t border-gray-100 bg-gray-50/50">
+      <ul className="divide-y divide-gray-100">
+        {group.items.map((item) => (
+          <li key={item.id} className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50/80">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleItem(item.id);
+              }}
+              className="btn-check"
+              aria-label={checked[item.id] ? "Mark not bought" : "Mark bought"}
+            >
+              <CheckCircle on={!!checked[item.id]} />
+            </button>
+            <div className="flex-1 min-w-0 flex items-baseline justify-between gap-2">
+              <span
+                className={
+                  checked[item.id]
+                    ? "line-through text-skydark-text-secondary text-sm truncate"
+                    : "text-skydark-text text-sm truncate"
+                }
+              >
+                {item.mealName}
+              </span>
+              {(item.quantity || item.unit) && (
+                <span className="text-skydark-text-secondary text-sm shrink-0">
+                  {item.quantity} {item.unit}
+                </span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  const renderGroupCard = (group: GroupedIngredient, extraClass = "") => {
+    const key = group.displayName.toLowerCase();
+    const isExpanded = expandedIngredientKey === key;
+    const summary = quantitySummary(group.items);
+    const allBought = group.items.every((i) => checked[i.id]);
+    return (
+      <div key={key} className={`rounded-card bg-white shadow-skydark overflow-hidden ${extraClass}`}>
+        <button
+          type="button"
+          onClick={() => toggleExpandedIngredient(key)}
+          className="w-full flex items-center justify-between gap-2 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
+        >
+          <span className="min-w-0 flex flex-col">
+            <span
+              className={`font-semibold truncate ${
+                allBought ? "line-through text-skydark-text-secondary" : "text-skydark-text"
+              }`}
+            >
+              {group.displayName}
+            </span>
+            {summary && <span className="text-sm text-skydark-text-secondary truncate">{summary}</span>}
+          </span>
+          <span className="flex items-center gap-2 shrink-0">
+            <span className="text-sm text-skydark-text-secondary">
+              {group.items.length} {group.items.length === 1 ? "meal" : "meals"}
+            </span>
+            <Chevron open={isExpanded} />
+          </span>
+        </button>
+        {isExpanded && renderGroupItems(group)}
+      </div>
+    );
+  };
+
+  const renderChecklistRow = (group: GroupedIngredient) => {
+    const key = group.displayName.toLowerCase();
+    const isExpanded = expandedIngredientKey === key;
+    const summary = quantitySummary(group.items);
+    const boughtInGroup = group.items.filter((i) => checked[i.id]).length;
+    const allBought = boughtInGroup === group.items.length;
+    return (
+      <div
+        key={key}
+        className="rounded-card bg-white shadow-skydark overflow-hidden mb-2"
+        style={{ breakInside: "avoid" }}
+      >
+        <div className="flex items-center gap-2 pl-2 pr-3">
+          <button
+            type="button"
+            onClick={() => toggleGroup(group)}
+            className="btn-check"
+            aria-label={allBought ? "Mark not bought" : "Mark bought"}
+          >
+            <CheckCircle on={allBought} partial={boughtInGroup > 0} />
+          </button>
+          <button
+            type="button"
+            onClick={() => toggleExpandedIngredient(key)}
+            className="flex-1 min-w-0 flex items-center justify-between gap-2 py-2 min-h-[44px] text-left"
+          >
+            <span className="min-w-0 flex flex-col">
+              <span
+                className={`font-medium truncate ${
+                  allBought ? "line-through text-skydark-text-secondary" : "text-skydark-text"
+                }`}
+              >
+                {group.displayName}
+              </span>
+              {summary && <span className="text-xs text-skydark-text-secondary truncate">{summary}</span>}
+            </span>
+            <span className="flex items-center gap-2 shrink-0 text-xs text-skydark-text-secondary">
+              {group.items.length > 1 && <span>×{group.items.length}</span>}
+              <Chevron open={isExpanded} />
+            </span>
+          </button>
+        </div>
+        {isExpanded && renderGroupItems(group)}
+      </div>
+    );
+  };
+
+  const renderIngredients = () => {
+    if (layout === "tiles") {
+      return (
+        <div
+          className="grid gap-3 items-start"
+          style={{ gridTemplateColumns: "repeat(auto-fill, minmax(15rem, 1fr))" }}
+        >
+          {sortedGroups.map((g) => renderGroupCard(g))}
+        </div>
+      );
+    }
+    if (layout === "grouped") {
+      return (
+        <div style={{ columnWidth: "17rem", columnGap: "0.75rem" }}>
+          {sortedGroups.map(renderChecklistRow)}
+        </div>
+      );
+    }
+    return <div className="space-y-2 max-w-xl">{sortedGroups.map((g) => renderGroupCard(g))}</div>;
   };
 
   return (
@@ -219,193 +596,77 @@ export default function ShoppingView() {
         </label>
       </div>
 
-      <div className="flex gap-1 p-1 rounded-xl bg-gray-100 mb-4 w-fit max-w-full">
-        <button
-          type="button"
-          onClick={() => setActiveTab("meals")}
-          className={`btn-segment ${
-            activeTab === "meals"
-              ? "bg-white text-skydark-text shadow-sm"
-              : "text-skydark-text-secondary hover:text-skydark-text"
-          }`}
-        >
-          Meals
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("ingredients")}
-          className={`btn-segment ${
-            activeTab === "ingredients"
-              ? "bg-white text-skydark-text shadow-sm"
-              : "text-skydark-text-secondary hover:text-skydark-text"
-          }`}
-        >
-          Total ingredients
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div className="flex gap-1 p-1 rounded-xl bg-gray-100 w-fit max-w-full">
+          <button
+            type="button"
+            onClick={() => setActiveTab("meals")}
+            className={`btn-segment ${
+              activeTab === "meals"
+                ? "bg-white text-skydark-text shadow-sm"
+                : "text-skydark-text-secondary hover:text-skydark-text"
+            }`}
+          >
+            Meals
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("ingredients")}
+            className={`btn-segment ${
+              activeTab === "ingredients"
+                ? "bg-white text-skydark-text shadow-sm"
+                : "text-skydark-text-secondary hover:text-skydark-text"
+            }`}
+          >
+            Total ingredients
+          </button>
+        </div>
+
+        {/* Temporary layout picker while trying options on the kiosk. */}
+        <div className="flex items-center gap-2">
+          <span className="text-sm text-skydark-text-secondary">Layout</span>
+          <div className="flex gap-1 p-1 rounded-xl bg-gray-100">
+            {LAYOUTS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                onClick={() => chooseLayout(l.id)}
+                className={`btn-segment ${
+                  layout === l.id
+                    ? "bg-white text-skydark-text shadow-sm"
+                    : "text-skydark-text-secondary hover:text-skydark-text"
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
-      {activeTab === "meals" && (
-        <>
-          {mealsInRange.length === 0 ? (
-            <div className="rounded-card bg-white shadow-skydark p-8 text-center text-skydark-text-secondary">
-              No meals in this date range. Add meals in the Meals tab.
-            </div>
-          ) : (
-            <ul className="space-y-2">
-              {mealsInRange.map((meal) => {
-                const isExpanded = expandedMealId === meal.id;
-                const hasIngredients = meal.ingredients && meal.ingredients.length > 0;
-                return (
-                  <li
-                    key={meal.id}
-                    className="rounded-card bg-white shadow-skydark overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleExpanded(meal.id)}
-                      className="w-full flex items-center justify-between gap-2 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
-                    >
-                      <span className="font-medium text-skydark-text truncate">
-                        {meal.name}
-                      </span>
-                      <span className="text-sm text-skydark-text-secondary shrink-0">
-                        {format(new Date(meal.date + "T12:00:00"), "EEE, MMM d")} · {meal.mealType}
-                      </span>
-                      <span
-                        className={`shrink-0 text-skydark-text-secondary transition-transform ${
-                          isExpanded ? "rotate-180" : ""
-                        }`}
-                        aria-hidden
-                      >
-                        ▼
-                      </span>
-                    </button>
-                    {isExpanded && (
-                      <div className="border-t border-gray-100 bg-gray-50/50 px-3 py-3">
-                        {hasIngredients ? (
-                          <ul className="space-y-1.5">
-                            {meal.ingredients!.map((ing, idx) => (
-                              <li
-                                key={idx}
-                                className="flex items-center gap-2 text-sm text-skydark-text"
-                              >
-                                <span className="font-medium">{ing.name.trim()}</span>
-                                {(ing.quantity?.trim() || ing.unit?.trim()) && (
-                                  <span className="text-skydark-text-secondary">
-                                    {ing.quantity?.trim()} {ing.unit?.trim()}
-                                  </span>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="text-sm text-skydark-text-secondary">
-                            No ingredients for this meal.
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </>
-      )}
+      {activeTab === "meals" &&
+        (mealsInRange.length === 0 ? (
+          <div className="rounded-card bg-white shadow-skydark p-8 text-center text-skydark-text-secondary max-w-xl">
+            No meals in this date range. Add meals in the Meals tab.
+          </div>
+        ) : (
+          renderMeals()
+        ))}
 
-      {activeTab === "ingredients" && (
-        <>
-          {shoppingList.length === 0 ? (
-            <div className="rounded-card bg-white shadow-skydark p-8 text-center text-skydark-text-secondary">
-              No ingredients in this date range. Add meals with ingredients in the Meals tab.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {groupedIngredients.map((group) => {
-                const key = group.displayName.toLowerCase();
-                const isExpanded = expandedIngredientKey === key;
-                return (
-                  <div
-                    key={key}
-                    className="rounded-card bg-white shadow-skydark overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => toggleExpandedIngredient(key)}
-                      className="w-full flex items-center justify-between gap-2 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
-                    >
-                      <span className="font-semibold text-skydark-text">
-                        {group.displayName}
-                      </span>
-                      <span className="text-sm text-skydark-text-secondary shrink-0">
-                        {group.items.length} {group.items.length === 1 ? "meal" : "meals"}
-                      </span>
-                      <span
-                        className={`shrink-0 text-skydark-text-secondary transition-transform ${
-                          isExpanded ? "rotate-180" : ""
-                        }`}
-                        aria-hidden
-                      >
-                        ▼
-                      </span>
-                    </button>
-                    {isExpanded && (
-                      <div className="border-t border-gray-100 bg-gray-50/50">
-                        <ul className="divide-y divide-gray-100">
-                          {group.items.map((item) => (
-                            <li
-                              key={item.id}
-                              className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50/80"
-                            >
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleItem(item.id);
-                                }}
-                                className="btn-check"
-                                aria-label={checked[item.id] ? "Mark not bought" : "Mark bought"}
-                              >
-                                <span
-                                  className="w-6 h-6 rounded-full border-2 flex items-center justify-center"
-                                  style={{
-                                    borderColor: checked[item.id] ? "#9EE5CC" : "#D1D5DB",
-                                    backgroundColor: checked[item.id] ? "#9EE5CC" : "white",
-                                  }}
-                                >
-                                  {checked[item.id] && (
-                                    <span className="text-white text-sm font-bold">✓</span>
-                                  )}
-                                </span>
-                              </button>
-                              <div className="flex-1 min-w-0 flex items-center gap-2 flex-wrap">
-                                <span
-                                  className={
-                                    checked[item.id]
-                                      ? "line-through text-skydark-text-secondary text-sm"
-                                      : "text-skydark-text text-sm"
-                                  }
-                                >
-                                  {item.mealName}
-                                </span>
-                                {(item.quantity || item.unit) && (
-                                  <span className="text-skydark-text-secondary text-sm">
-                                    — {item.quantity} {item.unit}
-                                  </span>
-                                )}
-                              </div>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </>
-      )}
+      {activeTab === "ingredients" &&
+        (shoppingList.length === 0 ? (
+          <div className="rounded-card bg-white shadow-skydark p-8 text-center text-skydark-text-secondary max-w-xl">
+            No ingredients in this date range. Add meals with ingredients in the Meals tab.
+          </div>
+        ) : (
+          <>
+            <p className="text-sm text-skydark-text-secondary mb-3">
+              {sortedGroups.length} {sortedGroups.length === 1 ? "ingredient" : "ingredients"} · {boughtCount} of{" "}
+              {shoppingList.length} bought
+            </p>
+            {renderIngredients()}
+          </>
+        ))}
     </div>
     <PinPrompt
       open={showPinPrompt}
