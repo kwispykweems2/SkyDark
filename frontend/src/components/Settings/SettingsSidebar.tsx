@@ -1,17 +1,18 @@
 /**
- * Left sidebar for Settings sub-navigation (General, Calendar, Photos, Reminders).
+ * Left sidebar for Settings sub-navigation (General, Calendar, Meals, Display, Lock, Developer).
  * Matches Skydark two-column settings layout.
  */
 
 import {
   GeneralIcon,
   CalendarSettingsIcon,
+  MealsSettingsIcon,
   DisplayIcon,
   LockIcon,
   DeveloperIcon,
 } from "./SettingsIcons";
 
-export type SettingsSectionId = "general" | "calendar" | "display" | "lock" | "developer";
+export type SettingsSectionId = "general" | "calendar" | "meals" | "display" | "lock" | "developer";
 
 interface NavItem {
   id: SettingsSectionId;
@@ -22,6 +23,7 @@ interface NavItem {
 const navItems: NavItem[] = [
   { id: "general", label: "General", Icon: GeneralIcon },
   { id: "calendar", label: "Calendar", Icon: CalendarSettingsIcon },
+  { id: "meals", label: "Meals", Icon: MealsSettingsIcon },
   { id: "display", label: "Display", Icon: DisplayIcon },
   { id: "lock", label: "Lock", Icon: LockIcon },
   { id: "developer", label: "Developer", Icon: DeveloperIcon },
@@ -39,8 +41,8 @@ export default function SettingsSidebar({ activeId, onSelect }: SettingsSidebarP
       aria-label="Settings navigation"
     >
       <h2 className="hidden md:block text-base font-semibold text-skydark-text mb-1 px-3 text-left">Settings</h2>
-      {/* Phones: all five sections fit in one row (icon over label) instead of a clipped scroller. */}
-      <nav className="md:mt-2 grid grid-cols-5 md:flex md:flex-col gap-1 w-full" aria-label="Settings sections">
+      {/* Phones: all six sections fit in one row (icon over label) instead of a clipped scroller. */}
+      <nav className="md:mt-2 grid grid-cols-6 md:flex md:flex-col gap-1 w-full" aria-label="Settings sections">
         {navItems.map(({ id, label, Icon }) => {
           const isActive = activeId === id;
           return (

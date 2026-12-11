@@ -74,3 +74,12 @@ export function DeveloperIcon({ className }: IconProps) {
     </svg>
   );
 }
+
+export function MealsSettingsIcon({ className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" className={className}>
+      <path d="M5 3v6a2 2 0 002 2h0a2 2 0 002-2V3M7 3v18" />
+      <path d="M17 21V3c-2.2 1.2-3.5 4-3.5 8H17" />
+    </svg>
+  );
+}
