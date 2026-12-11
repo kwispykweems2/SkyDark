@@ -3,7 +3,7 @@
   "name": "Skydark Family Calendar",
   "codeowners": ["@HunterJacobs"],
   "config_flow": true,
-  "dependencies": ["http"],
+  "dependencies": ["http", "frontend", "panel_custom"],
   "after_dependencies": ["calendar"],
   "documentation": "https://github.com/HunterJacobs/SkyDark",
   "integration_type": "service",

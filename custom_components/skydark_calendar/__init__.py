@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import Any
 
 import homeassistant.helpers.config_validation as cv
-from homeassistant.components.frontend import async_register_built_in_panel, async_remove_panel
+import hashlib
+
+from homeassistant.components import panel_custom
+from homeassistant.components.frontend import async_remove_panel
 from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -108,6 +111,39 @@ async def _async_register_http(hass: HomeAssistant) -> None:
     domain_data["http_registered"] = True
 
 
+async def _async_register_panel(hass: HomeAssistant) -> None:
+    """Add SkyDark to the HA sidebar as a custom panel.
+
+    A custom panel (unlike HA's built-in iframe panel) has no HA title bar, so
+    SkyDark gets the full height on wide screens. panel.js draws the same bar
+    (HA menu button + title) itself on narrow screens, where HA's sidebar is
+    hidden and that menu button is the only way to reach it.
+    """
+    panel_js = Path(__file__).parent / "www" / "panel.js"
+
+    def _version() -> str:
+        try:
+            return hashlib.sha1(panel_js.read_bytes()).hexdigest()[:10]
+        except OSError:
+            return "0"
+
+    # Static files are cached long-term; the content hash busts that cache when panel.js changes.
+    version = await hass.async_add_executor_job(_version)
+    if "skydark" in hass.data.get("frontend_panels", {}):
+        async_remove_panel(hass, "skydark")
+    await panel_custom.async_register_panel(
+        hass,
+        frontend_url_path="skydark",
+        webcomponent_name="skydark-panel",
+        module_url=f"{PANEL_URL}/panel.js?v={version}",
+        sidebar_title=PANEL_TITLE,
+        sidebar_icon=PANEL_ICON,
+        require_admin=False,
+        embed_iframe=False,
+        config={"url": f"{PANEL_URL}/index.html", "title": PANEL_TITLE},
+    )
+
+
 def _cleanup_entry_data(hass: HomeAssistant) -> None:
     domain_data = hass.data.get(DOMAIN, {})
     sync = domain_data.pop("sync", None)
@@ -157,16 +193,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _cleanup_entry_data(hass)
         raise
 
-    async_register_built_in_panel(
-        hass,
-        component_name="iframe",
-        sidebar_title=PANEL_TITLE,
-        sidebar_icon=PANEL_ICON,
-        frontend_url_path="skydark",
-        config={"url": f"{PANEL_URL}/index.html"},
-        require_admin=False,
-        update=True,
-    )
+    await _async_register_panel(hass)
 
     # Calendar sync failures shouldn't stop the panel from loading.
     existing_links = await hass.async_add_executor_job(db.get_sync_links)

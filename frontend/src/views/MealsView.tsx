@@ -898,17 +898,9 @@ export default function MealsView() {
         </table>
       </div>
 
-      <p className="mt-4 text-sm text-skydark-text-secondary">
-        Add meals to plan your week. Click a cell to add or edit. Save meals to the library to
-        reuse. Use the Meal prep tab to generate a list from your planned meals.
-      </p>
-
-      <h3 className="text-base font-semibold text-skydark-text mt-6 mb-2">
+      <h3 className="text-base font-semibold text-skydark-text mt-4 mb-2">
         Most popular meals
       </h3>
-      <p className="text-sm text-skydark-text-secondary mb-2">
-        On a touchscreen, tap a meal slot and choose from your library. To drag, hold a meal still for a moment, then move it: drop a popular meal on an empty slot, or move a planned meal to another day (dropping it on another meal swaps the two).
-      </p>
       <div className="overflow-x-auto pb-2">
         <div className="flex gap-3 min-w-max">
           {popularMeals.map((recipe) => (
