@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getHAConnection } from "../lib/haConnection";
+import { parseMealTimes, type MealTimeSettings } from "../lib/mealTimes";
 import type { Connection } from "home-assistant-js-websocket";
 import {
   fetchConfig,
@@ -40,7 +41,14 @@ export interface SkydarkDataState {
   recipes: SkydarkMealRecipe[];
   mealCategories: SkydarkMealCategory[];
   familyMembers: FamilyMember[];
-  config: { family_name?: string; weather_entity?: string; panel_url?: string; version?: string | null } | null;
+  config: {
+    family_name?: string;
+    weather_entity?: string;
+    panel_url?: string;
+    version?: string | null;
+    /** Hidden/renamed meal times (shared on the server). */
+    meal_times?: MealTimeSettings;
+  } | null;
   pointsByMember: Record<string, number>;
   rewards: SkydarkReward[];
   loading: boolean;
@@ -103,6 +111,7 @@ export function useSkydarkData(): {
         panel_url: configRes.panel_url,
         family_name: (cfg as { family_name?: string }).family_name,
         weather_entity: (cfg as { weather_entity?: string }).weather_entity,
+        meal_times: parseMealTimes((cfg as { meal_times?: unknown }).meal_times),
         version: configRes.version ?? null,
       };
 

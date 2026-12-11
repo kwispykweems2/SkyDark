@@ -15,8 +15,8 @@ import { detailsDiffer } from "../lib/mealDiff";
 import type { MealSlot, MealRecipe, MealIngredient } from "../types/meals";
 import type { SaveMealPayload, PlannedMealsAction, RecipeUsage } from "../components/Meals/MealModal";
 import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
+import { mealTimeLabel, resolveMealTimes } from "../lib/mealTimes";
 
-const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
 const DAYS = 7;
 /** Day columns visible at once in the planner grid; the grid scrolls continuously through the days. */
 const VISIBLE_DAYS = 7;
@@ -567,6 +567,11 @@ export default function MealsView() {
     }
   };
 
+  /** Meal times shown as rows in the grid (hidden ones are left out; their planned meals are kept). */
+  const mealTimeSettings = skydark?.data?.config?.meal_times;
+  const visibleMealTimes = useMemo(() => resolveMealTimes(mealTimeSettings).filter((t) => !t.hidden), [mealTimeSettings]);
+  const mealTypeLabel = useCallback((mealType: string) => mealTimeLabel(mealTimeSettings, mealType), [mealTimeSettings]);
+
   const mealCategories = useMemo(
     () => (skydark?.data?.mealCategories ?? []).map((c) => ({ id: c.id, name: c.name, color: c.color ?? undefined })),
     [skydark?.data?.mealCategories]
@@ -862,11 +867,11 @@ export default function MealsView() {
           const date = format(day, "yyyy-MM-dd");
           return <section key={date} className="bg-white rounded-xl border border-gray-200 p-3">
             <h3 className="font-semibold mb-2">{format(day, "EEEE, MMM d")}</h3>
-            {MEAL_TYPES.map(mealType => {
+            {visibleMealTimes.map(({ key: mealType, label }) => {
               const slot = slotAt(date, mealType);
               const over = cellOver(date, mealType);
               return <button key={mealType} data-meal-drop={dropAttr(date, mealType)} {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) || over === "ok" ? "bg-skydark-accent-bg text-skydark-accent" : over === "blocked" ? "bg-red-50" : ""} ${isDraggedMeal(slot) ? "opacity-50" : ""}`} onClick={() => cellClick(date, mealType, slot)}>
-                <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
+                <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{label}</span>
                 {slot && (
                   <MealPicture
                     imageUrl={slot.imageUrl}
@@ -916,9 +921,9 @@ export default function MealsView() {
             </tr>
           </thead>
           <tbody>
-            {MEAL_TYPES.map((mealType) => (
+            {visibleMealTimes.map(({ key: mealType, label }) => (
               <tr key={mealType} className="border-b border-gray-100">
-                <td className={`p-3 bg-white text-skydark-text font-medium ${PINNED_COL}`}>{mealType}</td>
+                <td className={`p-3 bg-white text-skydark-text font-medium ${PINNED_COL}`}>{label}</td>
                 {rangeDates.map((d) => {
                   const dateStr = format(d, "yyyy-MM-dd");
                   const slot = slotAt(dateStr, mealType);
@@ -1016,6 +1021,7 @@ export default function MealsView() {
       )}
 
       <MealModal
+        mealTypeLabel={mealTypeLabel}
         categories={mealCategories}
         open={modalOpen || !!viewRecipe}
         onClose={() => {

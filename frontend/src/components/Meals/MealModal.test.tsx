@@ -56,6 +56,17 @@ const expand = async () => {
   await screen.findByRole("heading", { name: "Ingredients" });
 };
 
+describe("MealModal meal-time names", () => {
+  it("shows the renamed meal time in the subtitle", () => {
+    renderModal({
+      editSlot: null,
+      slotForModal: { date: "2026-12-09", mealType: "Dinner" },
+      mealTypeLabel: (t) => (t === "Dinner" ? "Supper" : t),
+    });
+    expect(screen.getByText(/Wednesday, December 9 · Supper/)).toBeTruthy();
+  });
+});
+
 describe("MealModal fullscreen", () => {
   it("toggles between side panel and fullscreen, and keeps a separate close button", async () => {
     const { onClose } = renderModal();

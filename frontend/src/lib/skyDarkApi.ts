@@ -6,6 +6,7 @@ import { callService } from "home-assistant-js-websocket";
 import type { Connection } from "home-assistant-js-websocket";
 import type { CalendarEvent } from "../types/calendar";
 import type { FamilyMember } from "../types/calendar";
+import type { MealTimeSettings } from "./mealTimes";
 
 export interface SkydarkEvent {
   id: string;
@@ -152,7 +153,7 @@ export async function fetchConfig(conn: Connection): Promise<{
 /** Save shared settings (stored in the integration's options, so every display sees them). */
 export async function updateConfig(
   conn: Connection,
-  values: { family_name?: string; weather_entity?: string }
+  values: { family_name?: string; weather_entity?: string; meal_times?: MealTimeSettings }
 ): Promise<{ config: Record<string, unknown> }> {
   return send(conn, { type: "skydark_calendar/update_config", ...values });
 }

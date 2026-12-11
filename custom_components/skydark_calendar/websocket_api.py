@@ -16,7 +16,8 @@ from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.loader import async_get_integration
 
 from . import photo_media
-from .const import CONF_FAMILY_NAME, CONF_WEATHER_ENTITY, DOMAIN
+from .const import CONF_FAMILY_NAME, CONF_MEAL_TIMES, CONF_WEATHER_ENTITY, DOMAIN
+from .meal_times import MealTimesError, normalize_meal_times
 
 # How long signed photo URLs stay valid; the panel refreshes the list well before this.
 PHOTO_URL_TTL = timedelta(hours=24)
@@ -256,6 +257,7 @@ async def websocket_get_config(
         vol.Required("type"): "skydark_calendar/update_config",
         vol.Optional(CONF_FAMILY_NAME): vol.All(str, vol.Length(min=1, max=60)),
         vol.Optional(CONF_WEATHER_ENTITY): str,
+        vol.Optional(CONF_MEAL_TIMES): dict,
     }
 )
 @websocket_api.async_response
@@ -264,7 +266,7 @@ async def websocket_update_config(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Save family name / weather entity to the config entry so every display shares them."""
+    """Save family name / weather entity / meal times to the config entry so every display shares them."""
     entry_id = hass.data.get(DOMAIN, {}).get("entry_id")
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     if entry is None:
@@ -286,6 +288,12 @@ async def websocket_update_config(
             )
             return
         options[CONF_WEATHER_ENTITY] = weather
+    if CONF_MEAL_TIMES in msg:
+        try:
+            options[CONF_MEAL_TIMES] = normalize_meal_times(msg[CONF_MEAL_TIMES])
+        except MealTimesError as err:
+            connection.send_error(msg["id"], "invalid_meal_times", str(err))
+            return
 
     hass.config_entries.async_update_entry(entry, options=options)
     config = {**entry.data, **options}

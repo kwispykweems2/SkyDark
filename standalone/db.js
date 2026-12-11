@@ -371,17 +371,60 @@ function getSetting(key) {
   return query(db, "SELECT value FROM app_settings WHERE key = ?", [key])[0]?.value;
 }
 
+const MEAL_TYPES = ["Breakfast", "Lunch", "Dinner", "Snacks"];
+const MEAL_LABEL_MAX = 20;
+
+/** Same rules as the Home Assistant integration (meal_times.py): keep only what differs from the defaults. */
+export function normalizeMealTimes(raw) {
+  if (raw == null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("Meal times must be an object.");
+  const result = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!MEAL_TYPES.includes(key)) throw new Error(`Unknown meal time: ${key}.`);
+    if (value == null || typeof value !== "object" || Array.isArray(value)) throw new Error(`Settings for ${key} must be an object.`);
+    const entry = {};
+    if (value.label != null) {
+      if (typeof value.label !== "string") throw new Error(`The name for ${key} must be text.`);
+      const label = value.label.split(/\s+/).filter(Boolean).join(" ");
+      if (label.length > MEAL_LABEL_MAX) throw new Error(`Names can be at most ${MEAL_LABEL_MAX} characters.`);
+      if (label && label.toLowerCase() !== key.toLowerCase()) entry.label = label;
+    }
+    if (value.hidden != null) {
+      if (typeof value.hidden !== "boolean") throw new Error(`Hidden for ${key} must be true or false.`);
+      if (value.hidden) entry.hidden = true;
+    }
+    if (Object.keys(entry).length) result[key] = entry;
+  }
+  const labels = MEAL_TYPES.map((k) => (result[k]?.label ?? k).toLowerCase());
+  if (new Set(labels).size !== labels.length) throw new Error("Each meal time needs a different name.");
+  if (MEAL_TYPES.every((k) => result[k]?.hidden)) throw new Error("At least one meal time must stay visible.");
+  return result;
+}
+
+function getMealTimes() {
+  try {
+    return JSON.parse(getSetting("meal_times") ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
+
 export function getConfig() {
   return {
     panel_url: "/skydark",
     config: {
       family_name: getSetting("family_name") ?? "My Family",
       weather_entity: getSetting("weather_entity") || null,
+      meal_times: getMealTimes(),
     },
   };
 }
 
 export function updateConfig(values) {
+  if ("meal_times" in values) {
+    const normalized = normalizeMealTimes(values.meal_times);
+    run(db, "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", ["meal_times", JSON.stringify(normalized)]);
+  }
   for (const key of ["family_name", "weather_entity"]) {
     if (typeof values[key] === "string") {
       run(db, "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", [key, values[key].trim()]);

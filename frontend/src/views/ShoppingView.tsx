@@ -5,6 +5,7 @@ import PinPrompt from "../components/Common/PinPrompt";
 import { useAppContext } from "../contexts/AppContext";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import type { MealSlot } from "../types/meals";
+import { isMealTimeHidden, mealTimeLabel } from "../lib/mealTimes";
 import type { ShoppingListItem } from "../types/shopping";
 
 const STORAGE_MEALS = "skydark_meals";
@@ -242,11 +243,15 @@ export default function ShoppingView() {
     localStorage.setItem(STORAGE_SHOPPING_CHECKED, JSON.stringify(checked));
   }, [checked]);
 
+  // Hidden meal times (Settings > Meals) are left out of the shopping list, but their planned meals are kept.
+  const mealTimeSettings = skydark?.data?.config?.meal_times;
+  const mealTypeLabel = (mealType: string) => mealTimeLabel(mealTimeSettings, mealType);
+
   const mealsInRange = useMemo((): MealSlot[] => {
     return meals
-      .filter((m) => m.date >= startDate && m.date <= endDate)
+      .filter((m) => m.date >= startDate && m.date <= endDate && !isMealTimeHidden(mealTimeSettings, m.mealType))
       .sort((a, b) => a.date.localeCompare(b.date) || mealTypeRank(a.mealType) - mealTypeRank(b.mealType));
-  }, [meals, startDate, endDate]);
+  }, [meals, startDate, endDate, mealTimeSettings]);
 
   const shoppingList = useMemo((): ShoppingListItem[] => {
     const list: ShoppingListItem[] = [];
@@ -365,7 +370,7 @@ export default function ShoppingView() {
           <span className="font-medium text-skydark-text truncate">{meal.name}</span>
           <span className="flex items-center gap-2 shrink-0">
             <span className="text-sm text-skydark-text-secondary">
-              {dayLabel(meal.date)} · {meal.mealType}
+              {dayLabel(meal.date)} · {mealTypeLabel(meal.mealType)}
             </span>
             <Chevron open={isExpanded} />
           </span>
@@ -390,7 +395,7 @@ export default function ShoppingView() {
           className="w-full flex flex-col gap-1 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
         >
           <span className="flex items-center justify-between gap-2 text-xs font-medium uppercase tracking-wide text-skydark-text-secondary">
-            <span>{showDate ? `${dayLabel(meal.date)} · ${meal.mealType}` : meal.mealType}</span>
+            <span>{showDate ? `${dayLabel(meal.date)} · ${mealTypeLabel(meal.mealType)}` : mealTypeLabel(meal.mealType)}</span>
             {mealCategory.get(meal.id) && (
               <span
                 className="rounded-full px-2 py-0.5 normal-case tracking-normal text-white"

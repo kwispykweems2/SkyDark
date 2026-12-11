@@ -91,7 +91,11 @@ function handleMessage(msg) {
     case "skydark_calendar/get_config":
       return sendResult({ ...getConfig(), version: VERSION });
     case "skydark_calendar/update_config":
-      return sendResult(updateConfig(msg));
+      try {
+        return sendResult(updateConfig(msg));
+      } catch (err) {
+        return sendError("invalid_meal_times", err instanceof Error ? err.message : "Invalid settings.");
+      }
     case "skydark_calendar/get_photos":
       // Photo storage needs Home Assistant media; the panel falls back to sample photos.
       return sendResult({ photos: [], supported: false });

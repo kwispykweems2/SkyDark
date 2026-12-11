@@ -44,6 +44,8 @@ interface MealModalProps {
   open: boolean;
   onClose: () => void;
   error?: string | null;
+  /** Name to show for a stored meal type (meal times can be renamed in Settings). */
+  mealTypeLabel?: (mealType: string) => string;
   /** When adding to a slot. */
   slotForModal: { date: string; mealType: string } | null;
   /** When editing an existing slot. */
@@ -104,6 +106,7 @@ export default function MealModal({
   open,
   onClose,
   error,
+  mealTypeLabel = (mealType) => mealType,
   slotForModal,
   editSlot,
   viewRecipe,
@@ -354,7 +357,7 @@ export default function MealModal({
   const slotContext = slotForModal ?? (editSlot ? { date: editSlot.date, mealType: editSlot.mealType } : null);
   const subtitle =
     slotContext && !deleteTarget
-      ? `${format(parseISO(slotContext.date), "EEEE, MMMM d")} · ${slotContext.mealType}`
+      ? `${format(parseISO(slotContext.date), "EEEE, MMMM d")} · ${mealTypeLabel(slotContext.mealType)}`
       : undefined;
   const showSearchAndResults = !deleteTarget && !isEdit && !isViewRecipe && slotForModal && !showAddForm;
   const showView = !deleteTarget && isEdit && viewMode;

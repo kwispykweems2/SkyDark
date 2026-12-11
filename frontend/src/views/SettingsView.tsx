@@ -19,6 +19,7 @@ import {
 } from "../components/Settings/SettingsIcons";
 import CalendarSyncSettings from "../components/Settings/CalendarSyncSettings";
 import MealCategorySettings from "../components/Settings/MealCategorySettings";
+import MealTimeSettings from "../components/Settings/MealTimeSettings";
 import { useViewportSimulator } from "../contexts/ViewportSimulatorContext";
 import { VIEWPORT_PRESETS } from "../lib/viewportPresets";
 import { avatarStyle } from "../lib/colors";
@@ -446,6 +447,16 @@ export default function SettingsView() {
         {activeSection === "meals" && (
           <>
             <h2 className="text-xl font-semibold text-skydark-text mb-6">Meals</h2>
+
+            <SettingsSection title="Meal times" icon={<MealsSettingsIcon className="w-5 h-5 text-skydark-text-secondary" />}>
+              <MealTimeSettings
+                conn={conn}
+                settings={skydark?.data?.config?.meal_times ?? {}}
+                onChanged={async () => {
+                  await skydark?.refetch();
+                }}
+              />
+            </SettingsSection>
 
             <SettingsSection title="Meal categories" icon={<MealsSettingsIcon className="w-5 h-5 text-skydark-text-secondary" />}>
               <MealCategorySettings

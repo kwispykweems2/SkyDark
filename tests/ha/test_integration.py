@@ -71,6 +71,46 @@ async def test_config_reports_version_and_saves_weather(hass: HomeAssistant, ent
     assert msg["error"]["code"] == "invalid_entity"
 
 
+async def test_meal_times_are_saved_shared_and_validated(hass: HomeAssistant, entry, hass_ws_client):
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {
+            "type": "skydark_calendar/update_config",
+            "meal_times": {"Snacks": {"label": "Treats", "hidden": True}, "Lunch": {"label": "Lunch", "hidden": False}},
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    # Only what differs from the defaults is kept, and every display sees it.
+    assert entry.options["meal_times"] == {"Snacks": {"label": "Treats", "hidden": True}}
+    assert hass.data[DOMAIN]["config"]["meal_times"] == {"Snacks": {"label": "Treats", "hidden": True}}
+
+    await client.send_json_auto_id({"type": "skydark_calendar/get_config"})
+    msg = await client.receive_json()
+    assert msg["result"]["config"]["meal_times"]["Snacks"]["label"] == "Treats"
+
+    # Hiding everything is refused and leaves the saved settings alone.
+    await client.send_json_auto_id(
+        {
+            "type": "skydark_calendar/update_config",
+            "meal_times": {k: {"hidden": True} for k in ("Breakfast", "Lunch", "Dinner", "Snacks")},
+        }
+    )
+    msg = await client.receive_json()
+    assert not msg["success"]
+    assert msg["error"]["code"] == "invalid_meal_times"
+    assert entry.options["meal_times"] == {"Snacks": {"label": "Treats", "hidden": True}}
+
+    # Other settings can be saved without touching the meal times.
+    await client.send_json_auto_id({"type": "skydark_calendar/update_config", "family_name": "The Hunters"})
+    msg = await client.receive_json()
+    assert msg["success"], msg
+    await hass.async_block_till_done()
+    assert entry.options["meal_times"] == {"Snacks": {"label": "Treats", "hidden": True}}
+
+
 async def test_unrelated_option_change_keeps_panel_calendar_links(hass: HomeAssistant, entry):
     """Regression: saving any option used to switch off links made from the panel."""
     sync = hass.data[DOMAIN]["sync"]
