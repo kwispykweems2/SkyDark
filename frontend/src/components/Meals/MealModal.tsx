@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { format, parseISO } from "date-fns";
-import Modal from "../Common/Modal";
+import Modal, { PANEL_RESIZE_MS } from "../Common/Modal";
 import CloseIcon from "../Common/CloseIcon";
 import { PencilIcon, MealPicture } from "./MealIcons";
+import MealCookView, { WIDE_COL, WIDE_COL1, WIDE_GRID, type IngredientNote } from "./MealCookView";
 import type { MealCategory, MealIngredient, MealRecipe, MealSlot } from "../../types/meals";
 import {
   applyToLibrary,
@@ -134,6 +135,39 @@ export default function MealModal({
   const [usage, setUsage] = useState<RecipeUsage | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  /** Panel is (going to be) full width. */
+  const [expanded, setExpanded] = useState(false);
+  /** Full-width layout is showing; it switches on after the panel has finished growing. */
+  const [wideLayout, setWideLayout] = useState(false);
+  const [doneIngredients, setDoneIngredients] = useState<Set<number>>(new Set());
+  const [doneSteps, setDoneSteps] = useState<Set<number>>(new Set());
+
+  // Every time the panel opens it starts as the normal side panel. Done while rendering
+  // (not in an effect) so a stale full-width state never flashes on the way in.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setExpanded(false);
+      setWideLayout(false);
+    }
+  }
+
+  // Growing: switch layouts once the width animation is done. Shrinking: switch right away.
+  useEffect(() => {
+    if (!expanded) {
+      setWideLayout(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setWideLayout(true), PANEL_RESIZE_MS);
+    return () => window.clearTimeout(timer);
+  }, [expanded]);
+
+  // Check marks belong to one meal; clear them when a different meal is shown.
+  useEffect(() => {
+    setDoneIngredients(new Set());
+    setDoneSteps(new Set());
+  }, [open, editSlot?.id, viewRecipe?.id]);
 
   const filteredRecipes = filterRecipes(recipes, searchQuery);
   const hasMatches = filteredRecipes.length > 0;
@@ -201,6 +235,14 @@ export default function MealModal({
       return next;
     });
   };
+
+  const toggleDone = (setter: React.Dispatch<React.SetStateAction<Set<number>>>, index: number) =>
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
 
   const addIngredient = () => {
     setIngredients((prev) => [...prev, { ...emptyIngredient }]);
@@ -318,6 +360,31 @@ export default function MealModal({
   const showView = !deleteTarget && isEdit && viewMode;
   const showViewRecipe = !deleteTarget && isViewRecipe && viewRecipe && viewRecipeViewMode;
   const showForm = !deleteTarget && ((isEdit && !viewMode) || showAddForm || (isViewRecipe && !viewRecipeViewMode));
+  // The side panel can grow to full width everywhere except the "pick a meal" search list.
+  const canExpand = !!deleteTarget || showView || showViewRecipe || showForm;
+  const panelExpanded = canExpand && expanded;
+  const isWide = panelExpanded && wideLayout;
+
+  const startEdit = () => {
+    if (showView && editSlot) setViewMode(false);
+    if (showViewRecipe && viewRecipe) {
+      setViewRecipeViewMode(false);
+      setName(viewRecipe.name);
+      setIngredients(
+        viewRecipe.ingredients?.length ? viewRecipe.ingredients.map((i) => ({ ...i })) : [{ ...emptyIngredient }]
+      );
+      setInstructions(viewRecipe.instructions ?? "");
+      setImageUrl(viewRecipe.imageUrl);
+    }
+  };
+
+  const cancelEdit = () => {
+    setStaged(new Set());
+    setUpdateLibrary(false);
+    if (isEdit) setViewMode(true);
+    else if (isViewRecipe) setViewRecipeViewMode(true);
+    else setShowAddForm(false);
+  };
 
   // ---- Differences between this day and its library meal (edit form) ----
   const compare = isEdit && !!libRecipe;
@@ -353,6 +420,7 @@ export default function MealModal({
   // ---- Differences shown in view mode ----
   const viewDiffs = showView && editSlot?.isCustom && libRecipe;
   const viewMissing = viewDiffs ? missingFromDay(editSlot?.ingredients ?? [], libRecipe?.ingredients) : [];
+  const viewCategory = categories.find((c) => c.id && c.id === categoryRecipe?.categoryId);
 
   return (
     <Modal
@@ -361,28 +429,20 @@ export default function MealModal({
       title={title}
       subtitle={subtitle}
       variant="slideRight"
+      onToggleExpand={canExpand ? () => setExpanded((v) => !v) : undefined}
+      expanded={panelExpanded}
       rightAction={
-        (showView && editSlot) || (showViewRecipe && viewRecipe) ? (
-          <button
-            type="button"
-            onClick={() => {
-              if (showView && editSlot) setViewMode(false);
-              if (showViewRecipe && viewRecipe) {
-                setViewRecipeViewMode(false);
-                setName(viewRecipe.name);
-                setIngredients(
-                  viewRecipe.ingredients?.length
-                    ? viewRecipe.ingredients.map((i) => ({ ...i }))
-                    : [{ ...emptyIngredient }]
-                );
-                setInstructions(viewRecipe.instructions ?? "");
-                setImageUrl(viewRecipe.imageUrl);
-              }
-            }}
-            className="btn-ghost"
-            aria-label="Edit meal"
-            title="Edit"
-          >
+        isWide && showForm ? (
+          <>
+            <button type="button" onClick={cancelEdit} className="btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" form="meal-form" className="btn-primary">
+              {isEdit || isViewRecipe ? "Save" : "Add"}
+            </button>
+          </>
+        ) : (showView && editSlot) || (showViewRecipe && viewRecipe) ? (
+          <button type="button" onClick={startEdit} className="btn-ghost" aria-label="Edit meal" title="Edit">
             <PencilIcon className="w-5 h-5" />
           </button>
         ) : undefined
@@ -391,7 +451,7 @@ export default function MealModal({
       {error && <p role="alert" className="p-3 mb-3 rounded-xl bg-red-50 text-red-700">{error}</p>}
       <div className="flex flex-col h-full">
         {deleteTarget && (
-          <div className="flex flex-col gap-3">
+          <div className={`flex flex-col gap-3 ${isWide ? "max-w-xl mx-auto w-full" : ""}`}>
             <p className="text-base font-semibold text-skydark-text">
               Delete “{deleteTarget.name}” from the meal library?
             </p>
@@ -464,7 +524,7 @@ export default function MealModal({
           </div>
         )}
 
-        {showViewRecipe && viewRecipe && (
+        {showViewRecipe && viewRecipe && !isWide && (
           <div className="flex flex-col h-full min-h-0">
             <div className="mb-3 shrink-0">
               <MealPicture
@@ -510,7 +570,7 @@ export default function MealModal({
           </div>
         )}
 
-        {showView && editSlot && (
+        {showView && editSlot && !isWide && (
           <div className="flex flex-col h-full min-h-0">
             {editSlot.recipeId && libRecipe && (
               <p
@@ -596,6 +656,75 @@ export default function MealModal({
           </div>
         )}
 
+        {isWide && showViewRecipe && viewRecipe && (
+          <MealCookView
+            name={viewRecipe.name}
+            imageUrl={viewRecipe.imageUrl}
+            seed={viewRecipe.id}
+            category={viewCategory}
+            ingredients={viewRecipe.ingredients ?? []}
+            instructions={viewRecipe.instructions}
+            doneIngredients={doneIngredients}
+            doneSteps={doneSteps}
+            onToggleIngredient={(i) => toggleDone(setDoneIngredients, i)}
+            onToggleStep={(i) => toggleDone(setDoneSteps, i)}
+            onClearChecks={() => {
+              setDoneIngredients(new Set());
+              setDoneSteps(new Set());
+            }}
+          />
+        )}
+
+        {isWide && showView && editSlot && (
+          <MealCookView
+            name={editSlot.name}
+            imageUrl={editSlot.imageUrl}
+            seed={editSlot.recipeId ?? editSlot.id}
+            category={viewCategory}
+            banner={
+              editSlot.recipeId && libRecipe ? (
+                <p
+                  className={`rounded-xl px-3 py-2 text-sm ${
+                    editSlot.isCustom
+                      ? "bg-amber-50 border border-amber-200 text-amber-900"
+                      : "bg-skydark-accent-bg text-skydark-text"
+                  }`}
+                >
+                  {editSlot.isCustom
+                    ? <>Custom version of library meal “{libRecipe.name}”. Differences are highlighted.</>
+                    : <>From the meal library. Library changes show up here automatically.</>}
+                </p>
+              ) : undefined
+            }
+            ingredients={editSlot.ingredients ?? []}
+            ingredientNotes={(editSlot.ingredients ?? []).map((ing): IngredientNote => {
+              if (!viewDiffs) return null;
+              const d = diffIngredient(ing, libMap);
+              if (!d) return null;
+              if (d.status === "new") return { status: "new", note: "not in library" };
+              if (d.status === "changed") return { status: "changed", note: `library: ${qtyText(d.library)}` };
+              return { status: "same" };
+            })}
+            removedIngredients={viewMissing}
+            instructions={editSlot.instructions}
+            doneIngredients={doneIngredients}
+            doneSteps={doneSteps}
+            onToggleIngredient={(i) => toggleDone(setDoneIngredients, i)}
+            onToggleStep={(i) => toggleDone(setDoneSteps, i)}
+            onClearChecks={() => {
+              setDoneIngredients(new Set());
+              setDoneSteps(new Set());
+            }}
+            footer={
+              onRemove ? (
+                <button type="button" onClick={() => onRemove(editSlot.id)} className="btn-danger-outline w-full">
+                  Remove from this day
+                </button>
+              ) : undefined
+            }
+          />
+        )}
+
         {showSearchAndResults && (
           <>
             <div className="mb-3">
@@ -648,7 +777,14 @@ export default function MealModal({
         )}
 
         {showForm && (
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4 flex-1 min-h-0 overflow-auto -m-1 p-1">
+          <form
+            id="meal-form"
+            onSubmit={handleSubmit}
+            className={isWide ? WIDE_GRID : "flex flex-col gap-4 flex-1 min-h-0 overflow-auto -m-1 p-1"}
+          >
+            {/* Column 1 when fullscreen: name, category, photo, library options, delete.
+                In the side panel the wrappers vanish (contents) and everything stacks. */}
+            <div className={isWide ? WIDE_COL1 : "contents"}>
             {compare && libRecipe && (
               <p
                 className={`rounded-xl px-3 py-2 text-sm ${
@@ -711,11 +847,11 @@ export default function MealModal({
                 className="hidden"
               />
               {imageUrl ? (
-                <div className="flex items-start gap-2">
+                <div className={isWide ? "flex flex-col gap-2" : "flex items-start gap-2"}>
                   <img
                     src={imageUrl}
                     alt="Meal"
-                    className="w-20 h-20 rounded-lg object-cover"
+                    className={isWide ? "w-full h-44 rounded-lg object-cover" : "w-20 h-20 rounded-lg object-cover"}
                   />
                   <div className="flex gap-2">
                     <button
@@ -745,6 +881,64 @@ export default function MealModal({
               )}
             </div>
 
+            <div className={isWide ? "mt-auto flex flex-col gap-3 pt-3 border-t border-gray-200" : "order-1 flex flex-col gap-4"}>
+            {isEdit && editSlot?.recipeId ? (
+              <>
+                {libRecipe && (
+                  <label className="flex items-start gap-2">
+                    <input
+                      type="checkbox"
+                      checked={updateLibrary}
+                      onChange={(e) => setUpdateLibrary(e.target.checked)}
+                      className="rounded border-gray-300 mt-1"
+                    />
+                    <span className="text-sm text-skydark-text">
+                      Update the library meal with ALL changes (every ingredient, quantity and unit, plus name and instructions)
+                      {updateLibrary && formDiffers && (
+                        <span className="block text-xs text-skydark-text-secondary">
+                          Every highlighted difference will be saved to the library and to all days that use it.
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                )}
+                {onRemoveFromLibrary && libRecipe && (
+                  <button
+                    type="button"
+                    onClick={() => startDelete({ id: libRecipe.id, name: libRecipe.name })}
+                    className="btn-danger-outline w-full"
+                  >
+                    Delete from library
+                  </button>
+                )}
+              </>
+            ) : isViewRecipe && viewRecipe ? (
+              <>
+                {onRemoveFromLibrary && (
+                  <button
+                    type="button"
+                    onClick={() => startDelete({ id: viewRecipe.id, name: viewRecipe.name })}
+                    className="btn-danger-outline w-full"
+                  >
+                    Delete from library
+                  </button>
+                )}
+              </>
+            ) : (
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={saveToLibrary}
+                  onChange={(e) => setSaveToLibrary(e.target.checked)}
+                  className="rounded border-gray-300"
+                />
+                <span className="text-sm text-skydark-text">Save to meal library</span>
+              </label>
+            )}
+            </div>
+            </div>
+
+            <div className={isWide ? WIDE_COL : "contents"}>
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-sm font-medium text-skydark-text">Ingredients</label>
@@ -756,7 +950,7 @@ export default function MealModal({
                   + Add ingredient
                 </button>
               </div>
-              <div className="space-y-2 max-h-72 overflow-auto -mx-1 p-1">
+              <div className={`space-y-2 ${isWide ? "" : "max-h-72 overflow-auto -mx-1 p-1"}`}>
                 {ingredients.map((ing, idx) => {
                   const d = compare ? diffIngredient(ing, libMap) : null;
                   const key = `ing:${ingredientKey(ing.name)}`;
@@ -841,93 +1035,36 @@ export default function MealModal({
                 })}
               </div>
             </div>
+            </div>
 
-            <div>
+            <div className={isWide ? WIDE_COL : "contents"}>
+            <div className={isWide ? "flex flex-col flex-1 min-h-0" : undefined}>
               <label className="block text-sm font-medium text-skydark-text mb-1">
                 Instructions
               </label>
               <textarea
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
-                className={`input-skydark min-h-[80px] resize-y ${highlighted("instructions", instrDiff) ? DIFF_FIELD : ""}`}
-                placeholder="Steps or notes..."
-                rows={3}
+                className={`input-skydark ${
+                  isWide ? "flex-1 min-h-[320px] resize-none text-lg leading-relaxed" : "min-h-[80px] resize-y"
+                } ${highlighted("instructions", instrDiff) ? DIFF_FIELD : ""}`}
+                placeholder={isWide ? "One step per line..." : "Steps or notes..."}
+                rows={isWide ? undefined : 3}
               />
               {libraryLinkLine("instructions", instrDiff, <>Different from the library instructions.</>)}
             </div>
-
-            {isEdit && editSlot?.recipeId ? (
-              <>
-                {libRecipe && (
-                  <label className="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      checked={updateLibrary}
-                      onChange={(e) => setUpdateLibrary(e.target.checked)}
-                      className="rounded border-gray-300 mt-1"
-                    />
-                    <span className="text-sm text-skydark-text">
-                      Update the library meal with ALL changes (every ingredient, quantity and unit, plus name and instructions)
-                      {updateLibrary && formDiffers && (
-                        <span className="block text-xs text-skydark-text-secondary">
-                          Every highlighted difference will be saved to the library and to all days that use it.
-                        </span>
-                      )}
-                    </span>
-                  </label>
-                )}
-                {onRemoveFromLibrary && libRecipe && (
-                  <button
-                    type="button"
-                    onClick={() => startDelete({ id: libRecipe.id, name: libRecipe.name })}
-                    className="btn-danger-outline w-full"
-                  >
-                    Delete from library
-                  </button>
-                )}
-              </>
-            ) : isViewRecipe && viewRecipe ? (
-              <>
-                {onRemoveFromLibrary && (
-                  <button
-                    type="button"
-                    onClick={() => startDelete({ id: viewRecipe.id, name: viewRecipe.name })}
-                    className="btn-danger-outline w-full"
-                  >
-                    Delete from library
-                  </button>
-                )}
-              </>
-            ) : (
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={saveToLibrary}
-                  onChange={(e) => setSaveToLibrary(e.target.checked)}
-                  className="rounded border-gray-300"
-                />
-                <span className="text-sm text-skydark-text">Save to meal library</span>
-              </label>
-            )}
-
-            <div className="flex gap-2 pt-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setStaged(new Set());
-                  setUpdateLibrary(false);
-                  if (isEdit) setViewMode(true);
-                  else if (isViewRecipe) setViewRecipeViewMode(true);
-                  else setShowAddForm(false);
-                }}
-                className="btn-secondary flex-1"
-              >
-                Cancel
-              </button>
-              <button type="submit" className="btn-primary flex-1">
-                {isEdit || isViewRecipe ? "Save" : "Add"}
-              </button>
             </div>
+
+            {!isWide && (
+              <div className="flex gap-2 pt-2 shrink-0 order-2">
+                <button type="button" onClick={cancelEdit} className="btn-secondary flex-1">
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary flex-1">
+                  {isEdit || isViewRecipe ? "Save" : "Add"}
+                </button>
+              </div>
+            )}
           </form>
         )}
       </div>
