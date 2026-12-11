@@ -1,7 +1,7 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from "react";
 import { format, addDays, startOfWeek, parseISO, isToday, differenceInCalendarDays } from "date-fns";
 import MealModal from "../components/Meals/MealModal";
-import DraggableMealCard from "../components/Meals/DraggableMealCard";
+import MealLibraryBoard from "../components/Meals/MealLibraryBoard";
 import DropTargetMealCell from "../components/Meals/DropTargetMealCell";
 import { useMealDrag, dropAttr } from "../components/Meals/useMealDrag";
 import type { DropCell } from "../components/Meals/useMealDrag";
@@ -10,7 +10,7 @@ import { usePressHighlight } from "../components/Meals/usePressHighlight";
 import PinPrompt from "../components/Common/PinPrompt";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import { usePinGate } from "../hooks/usePinGate";
-import { serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe, serviceUpdateMealRecipe, fetchMealRecipeUsage } from "../lib/skyDarkApi";
+import { serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe, serviceUpdateMealRecipe, serviceAddMealRecipe, fetchMealRecipeUsage } from "../lib/skyDarkApi";
 import { detailsDiffer } from "../lib/mealDiff";
 import type { MealSlot, MealRecipe, MealIngredient } from "../types/meals";
 import type { SaveMealPayload, PlannedMealsAction, RecipeUsage } from "../components/Meals/MealModal";
@@ -119,10 +119,11 @@ function recipesFromSkydark(rows: SkydarkMealRecipe[]): MealRecipe[] {
       unit: i.unit ?? "",
     })),
     instructions: r.instructions ?? undefined,
+    categoryId: r.category_id ?? undefined,
   }));
 }
 
-/** What is being dragged: a library meal from the popular row, or a planned meal. */
+/** What is being dragged: a library meal from the library board, or a planned meal. */
 type MealDragPayload = { kind: "recipe"; recipe: MealRecipe } | { kind: "meal"; meal: MealSlot };
 
 /** Meal-type column stays put while the days scroll underneath it. */
@@ -225,8 +226,27 @@ export default function MealsView() {
     });
   };
 
+  /** A category picked in the dialog is saved on the library meal first. */
+  const applyCategoryChange = async (data: SaveMealPayload) => {
+    const conn = skydark?.data?.connection;
+    if (!data.categoryChange) return;
+    const { recipeId, categoryId } = data.categoryChange;
+    if (conn) {
+      try {
+        await serviceUpdateMealRecipe(conn, { recipe_id: recipeId, category_id: categoryId });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not change the category. Please retry.");
+      }
+      return;
+    }
+    setLocalRecipes((prev) => prev.map((r) => (r.id === recipeId ? { ...r, categoryId: categoryId || undefined } : r)));
+  };
+
   const handleSaveMeal = (data: SaveMealPayload) => {
-    runIfUnlocked("meals", () => doSaveMeal(data));
+    runIfUnlocked("meals", async () => {
+      await applyCategoryChange(data);
+      await doSaveMeal(data);
+    });
   };
 
   const doSaveMeal = async (data: SaveMealPayload) => {
@@ -416,7 +436,10 @@ export default function MealsView() {
   };
 
   const handleUpdateRecipe = (recipeId: string, data: SaveMealPayload) => {
-    runIfUnlocked("meals", () => doUpdateRecipe(recipeId, data));
+    runIfUnlocked("meals", async () => {
+      await applyCategoryChange(data);
+      await doUpdateRecipe(recipeId, data);
+    });
   };
 
   const doUpdateRecipe = async (recipeId: string, data: SaveMealPayload) => {
@@ -452,14 +475,18 @@ export default function MealsView() {
   };
 
   const handleDropFromPopular = (recipe: MealRecipe, date: string, mealType: string) => {
-    runIfUnlocked("meals", () => doDropFromPopular(recipe, date, mealType));
+    runIfUnlocked("meals", () => void doPlaceRecipe(recipe, date, mealType));
   };
 
-  const doDropFromPopular = async (recipe: MealRecipe, date: string, mealType: string) => {
+  /** Put a library meal in a slot; a meal already there is replaced (with Undo). */
+  const doPlaceRecipe = async (recipe: MealRecipe, date: string, mealType: string) => {
     setError(null);
+    setSelectedRecipe(null);
+    const old = slotMapRef.current.get(`${date}|${mealType}`);
     const conn = skydark?.data?.connection;
     if (conn) {
       try {
+        if (old) await serviceDeleteMeal(conn, old.id);
         await serviceAddMeal(conn, {
           name: recipe.name,
           meal_date: date,
@@ -473,10 +500,81 @@ export default function MealsView() {
         setError(err instanceof Error ? err.message : "Could not save the meal. Please retry.");
         return;
       }
+    } else {
+      const id = `${date}-${mealType}-${Date.now()}`;
+      setLocalMeals((prev) => [
+        ...prev.filter((m) => m.id !== old?.id),
+        { id, date, mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id, isCustom: false },
+      ]);
+    }
+    if (old) {
+      showUndo(`Replaced ${old.name || "meal"} with ${recipe.name}.`, () =>
+        runIfUnlocked("meals", () => void restoreMeal(old))
+      );
+    }
+  };
+
+  /** Undo a replace: put the earlier meal back in its slot. */
+  const restoreMeal = async (old: MealSlot) => {
+    setError(null);
+    const current = slotMapRef.current.get(`${old.date}|${old.mealType}`);
+    const conn = skydark?.data?.connection;
+    if (conn) {
+      try {
+        if (current) await serviceDeleteMeal(conn, current.id);
+        await serviceAddMeal(conn, {
+          name: old.name,
+          meal_date: old.date,
+          meal_type: old.mealType,
+          ingredients: old.ingredients,
+          ...(old.recipeId ? { meal_recipe_id: old.recipeId } : {}),
+          instructions: old.instructions,
+        });
+        await skydark?.refetch();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not undo. Please retry.");
+      }
       return;
     }
-    const id = `${date}-${mealType}-${Date.now()}`;
-    setLocalMeals((prev) => [...prev, { id, date, mealType, name: recipe.name, ingredients: recipe.ingredients, imageUrl: recipe.imageUrl, instructions: recipe.instructions, recipeId: recipe.id, isCustom: false }]);
+    setLocalMeals((prev) => [...prev.filter((m) => m.id !== current?.id), old]);
+  };
+
+  const [undo, setUndo] = useState<{ message: string; action: () => void } | null>(null);
+  const undoTimer = useRef<number | undefined>(undefined);
+  const showUndo = (message: string, action: () => void) => {
+    window.clearTimeout(undoTimer.current);
+    setUndo({ message, action });
+    undoTimer.current = window.setTimeout(() => setUndo(null), 8000);
+  };
+
+  /** Tap-to-place: a library meal tapped on the board waits for a slot tap. */
+  const [selectedRecipe, setSelectedRecipe] = useState<MealRecipe | null>(null);
+  const cellClick = (date: string, mealType: string, slot?: MealSlot) => {
+    if (selectedRecipe) handleDropFromPopular(selectedRecipe, date, mealType);
+    else if (slot) openEditModal(slot);
+    else openAddModal(date, mealType);
+  };
+
+  const handleQuickAdd = async (name: string, categoryId: string) => {
+    const conn = skydark?.data?.connection;
+    if (!conn) return;
+    setError(null);
+    try {
+      await serviceAddMealRecipe(conn, { name, ingredients: [], category_id: categoryId || undefined });
+      await skydark?.refetch();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add the meal. Please retry.");
+    }
+  };
+
+  const mealCategories = useMemo(
+    () => (skydark?.data?.mealCategories ?? []).map((c) => ({ id: c.id, name: c.name, color: c.color ?? undefined })),
+    [skydark?.data?.mealCategories]
+  );
+  const categoryColor = (slot?: MealSlot): string | undefined => {
+    if (!slot?.recipeId) return undefined;
+    const catId = recipes.find((r) => r.id === slot.recipeId)?.categoryId;
+    return catId ? mealCategories.find((c) => c.id === catId)?.color : undefined;
   };
 
   const weekDates = Array.from({ length: DAYS }, (_, i) => addDays(weekStart, i)); // narrow (list) layout
@@ -492,9 +590,11 @@ export default function MealsView() {
     }
     return m;
   }, [meals]);
+  const slotMapRef = useRef(slotMap);
+  slotMapRef.current = slotMap;
 
   const gridScrollRef = useRef<HTMLDivElement>(null);
-  // ---- Drag and drop: popular meal -> empty slot; planned meal -> another slot (swap if taken) ----
+  // ---- Drag and drop: library meal -> any slot (replaces, with Undo); planned meal -> another slot (swap if taken) ----
   const slotAt = (date: string, mealType: string) => slotMap.get(`${date}|${mealType}`);
   const doMoveMeal = async (meal: MealSlot, cell: DropCell) => {
     setError(null);
@@ -525,8 +625,7 @@ export default function MealsView() {
   const { dragSource, overState, ghost, dragging } = useMealDrag<MealDragPayload>({
     scrollRef: gridScrollRef,
     canDrop: (p, cell) => {
-      const target = slotAt(cell.date, cell.mealType);
-      if (p.kind === "recipe") return !target; // only onto an empty slot
+      if (p.kind === "recipe") return true; // a meal already there is replaced (with Undo)
       return !(p.meal.date === cell.date && p.meal.mealType === cell.mealType);
     },
     onDrop: (p, cell) => {
@@ -720,23 +819,6 @@ export default function MealsView() {
 
   const atHome = leftDay === anchorStr;
 
-  const popularMeals = useMemo((): MealRecipe[] => {
-    const useCountByRecipeId: Record<string, number> = {};
-    recipes.forEach((r) => {
-      useCountByRecipeId[r.id] = 0;
-    });
-    meals.forEach((m) => {
-      if (m.recipeId && useCountByRecipeId[m.recipeId] !== undefined) {
-        useCountByRecipeId[m.recipeId]++;
-      } else if (m.name) {
-        const r = recipes.find((rec) => rec.name === m.name);
-        if (r) useCountByRecipeId[r.id] = (useCountByRecipeId[r.id] ?? 0) + 1;
-      }
-    });
-    return [...recipes]
-      .sort((a, b) => (useCountByRecipeId[b.id] ?? 0) - (useCountByRecipeId[a.id] ?? 0))
-      .slice(0, 14);
-  }, [meals, recipes]);
 
   return (
     <>
@@ -783,7 +865,7 @@ export default function MealsView() {
             {MEAL_TYPES.map(mealType => {
               const slot = slotAt(date, mealType);
               const over = cellOver(date, mealType);
-              return <button key={mealType} data-meal-drop={dropAttr(date, mealType)} {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) || over === "ok" ? "bg-skydark-accent-bg text-skydark-accent" : over === "blocked" ? "bg-red-50" : ""} ${isDraggedMeal(slot) ? "opacity-50" : ""}`} onClick={() => slot ? openEditModal(slot) : openAddModal(date, mealType)}>
+              return <button key={mealType} data-meal-drop={dropAttr(date, mealType)} {...(slot ? dragSource({ kind: "meal", meal: slot }, dragLabel(slot.name, slot.recipeId ?? slot.id, slot.imageUrl)) : {})} className={`w-full min-h-[52px] py-2 text-left border-t border-gray-100 flex gap-3 items-center ${isActiveCell(date, mealType) || over === "ok" ? "bg-skydark-accent-bg text-skydark-accent" : over === "blocked" ? "bg-red-50" : ""} ${isDraggedMeal(slot) ? "opacity-50" : ""}`} onClick={() => cellClick(date, mealType, slot)}>
                 <span className="w-20 shrink-0 text-sm text-skydark-text-secondary">{mealType}</span>
                 {slot && (
                   <MealPicture
@@ -854,6 +936,10 @@ export default function MealsView() {
                         <button
                           type="button"
                           {...drag}
+                          style={{
+                            ...(drag?.style ?? {}),
+                            ...(categoryColor(slot) ? { borderLeft: `5px solid ${categoryColor(slot)}` } : {}),
+                          }}
                           onTouchStart={(e) => {
                             press.onTouchStart(e);
                             drag?.onTouchStart(e);
@@ -867,7 +953,7 @@ export default function MealsView() {
                               ? "border-skydark-accent bg-[#ebf5f9] text-skydark-accent"
                               : "border-gray-200 bg-white text-skydark-text-secondary"
                           } ${isDraggedMeal(slot) ? "opacity-50" : ""}`}
-                          onClick={() => (slot ? openEditModal(slot) : openAddModal(dateStr, mealType))}
+                          onClick={() => cellClick(dateStr, mealType, slot)}
                         >
                           {slot ? (
                             <>
@@ -898,24 +984,39 @@ export default function MealsView() {
         </table>
       </div>
 
-      <h3 className="text-base font-semibold text-skydark-text mt-4 mb-2">
-        Most popular meals
-      </h3>
-      <div className="overflow-x-auto pb-2">
-        <div className="flex gap-3 min-w-max">
-          {popularMeals.map((recipe) => (
-            <DraggableMealCard
-              key={recipe.id}
-              recipe={recipe}
-              onRecipeClick={() => setViewRecipe(recipe)}
-              dragProps={dragSource({ kind: "recipe", recipe }, dragLabel(recipe.name, recipe.id, recipe.imageUrl))}
-              isDragging={dragging?.kind === "recipe" && dragging.recipe.id === recipe.id}
-            />
-          ))}
+      <MealLibraryBoard
+        categories={mealCategories}
+        recipes={recipes}
+        dragPropsFor={(recipe) => dragSource({ kind: "recipe", recipe }, dragLabel(recipe.name, recipe.id, recipe.imageUrl))}
+        draggingId={dragging?.kind === "recipe" ? dragging.recipe.id : null}
+        selectedId={selectedRecipe?.id ?? null}
+        onSelect={setSelectedRecipe}
+        onOpen={(recipe) => {
+          setSelectedRecipe(null);
+          setViewRecipe(recipe);
+        }}
+        onQuickAdd={skydark?.data?.connection ? handleQuickAdd : undefined}
+      />
+
+      {undo && (
+        <div className="fixed bottom-24 md:bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-4 rounded-xl bg-gray-900 text-white px-4 py-3 shadow-lg">
+          <span className="text-sm">{undo.message}</span>
+          <button
+            type="button"
+            className="font-semibold text-sky-300 min-h-[40px] px-2"
+            onClick={() => {
+              const action = undo.action;
+              setUndo(null);
+              action();
+            }}
+          >
+            Undo
+          </button>
         </div>
-      </div>
+      )}
 
       <MealModal
+        categories={mealCategories}
         open={modalOpen || !!viewRecipe}
         onClose={() => {
           setModalOpen(false);

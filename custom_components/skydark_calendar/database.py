@@ -16,7 +16,7 @@ _LOGGER = logging.getLogger(__name__)
 # Whitelist for _column_exists to prevent SQL injection (PRAGMA table_info doesn't support params).
 _ALLOWED_TABLES = frozenset({
     "family_members", "events", "tasks", "lists", "list_items",
-    "meal_recipes", "meal_ingredients", "meals", "app_settings",
+    "meal_recipes", "meal_categories", "meal_ingredients", "meals", "app_settings",
     "photos", "rewards", "points_log",
     "calendar_sync_links", "calendar_sync_maps", "calendar_sync_tombstones",
 })
@@ -102,6 +102,13 @@ CREATE TABLE IF NOT EXISTS meal_recipes (
   name TEXT NOT NULL,
   created_at TEXT,
   instructions TEXT
+);
+
+CREATE TABLE IF NOT EXISTS meal_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT,
+  position INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS meal_ingredients (
@@ -302,7 +309,14 @@ class SkydarkDatabase:
     def init(self) -> None:
         """Create tables if they don't exist and run migrations for new columns."""
         def _init(conn: sqlite3.Connection) -> None:
+            new_categories = not conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meal_categories'"
+            ).fetchone()
             conn.executescript(SCHEMA)
+            if not self._column_exists(conn, "meal_recipes", "category_id"):
+                conn.execute("ALTER TABLE meal_recipes ADD COLUMN category_id TEXT")
+            if new_categories:
+                self._seed_meal_categories(conn)
             # Migrations for existing DBs: add new columns if missing
             if not self._column_exists(conn, "tasks", "points"):
                 conn.execute("ALTER TABLE tasks ADD COLUMN points INTEGER DEFAULT 0")
@@ -1219,6 +1233,87 @@ class SkydarkDatabase:
             conn.execute("DELETE FROM meals WHERE id = ?", (meal_id,))
 
     # Meal recipes and ingredients (the meal library)
+    # ---------------- Meal categories ----------------
+    # Each library meal has at most one category (meal_recipes.category_id).
+
+    _SEED_CATEGORIES: list[tuple[str, str, list[str]]] = [
+        ("Chicken", "#F59E0B", [
+            "Chicken Quesadillas", "Hot Honey Chicken", "Honey Chicken", "Chicken & Biscuits",
+            "Instant Pot Tuscan Chicken", "Fiesta Chicken Rice Bowls",
+        ]),
+        ("Beef", "#DC2626", ["Balsamic Meatloaf", "Tacos", "Cottage Pie"]),
+        ("Tofu", "#8B5CF6", ["Asian Garlic Tofu", "Orange Tofu", "Tofu & Peanut Sauce"]),
+        ("Vegan/Veg", "#16A34A", ["Veggie Bibimbap", "Quiche", "Veggie Enchilada Casserole"]),
+        ("Soup", "#0EA5E9", [
+            "Chicken & Dumpling Soup", "Chicken Enchilada Soup", "Crockpot Lasagna Soup",
+            "Sweet Potato Lentil Soup", "White Bean & Kale", "White Bean & Barley",
+        ]),
+        ("Misc", "#64748B", ["Pizza", "Breakfast Braid", "Pierogi & Kielbasa", "Mac & Cheese"]),
+        ("Pasta", "#EAB308", []),
+    ]
+
+    def _seed_meal_categories(self, conn: sqlite3.Connection) -> None:
+        """First run only: the family's categories and their meals (names only)."""
+        existing = {
+            row["name"].strip().lower(): row["id"]
+            for row in conn.execute("SELECT id, name FROM meal_recipes").fetchall()
+        }
+        for pos, (name, color, meals) in enumerate(self._SEED_CATEGORIES):
+            cat_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO meal_categories (id, name, color, position) VALUES (?, ?, ?, ?)",
+                (cat_id, name, color, pos),
+            )
+            for meal in meals:
+                rid = existing.get(meal.lower())
+                if rid:
+                    conn.execute(
+                        "UPDATE meal_recipes SET category_id = ? WHERE id = ? AND category_id IS NULL",
+                        (cat_id, rid),
+                    )
+                else:
+                    rid = self._insert_recipe(conn, meal, [], None)
+                    conn.execute("UPDATE meal_recipes SET category_id = ? WHERE id = ?", (cat_id, rid))
+
+    def get_meal_categories(self) -> list[dict]:
+        with self._connection() as conn:
+            cur = conn.execute("SELECT * FROM meal_categories ORDER BY position, name")
+            return [dict(row) for row in cur.fetchall()]
+
+    def add_meal_category(self, name: str, color: str | None = None) -> str:
+        with self._connection() as conn:
+            pos = conn.execute("SELECT COALESCE(MAX(position), -1) + 1 FROM meal_categories").fetchone()[0]
+            id_ = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO meal_categories (id, name, color, position) VALUES (?, ?, ?, ?)",
+                (id_, name, color, pos),
+            )
+            return id_
+
+    def update_meal_category(
+        self, category_id: str, name: str | None = None, color: str | None = None, position: int | None = None
+    ) -> None:
+        with self._connection() as conn:
+            if name is not None:
+                conn.execute("UPDATE meal_categories SET name = ? WHERE id = ?", (name, category_id))
+            if color is not None:
+                conn.execute("UPDATE meal_categories SET color = ? WHERE id = ?", (color, category_id))
+            if position is not None:
+                # Move to the new position and renumber the rest.
+                ids = [r["id"] for r in conn.execute(
+                    "SELECT id FROM meal_categories ORDER BY position, name").fetchall()]
+                if category_id in ids:
+                    ids.remove(category_id)
+                    ids.insert(max(0, min(position, len(ids))), category_id)
+                    for i, cid in enumerate(ids):
+                        conn.execute("UPDATE meal_categories SET position = ? WHERE id = ?", (i, cid))
+
+    def delete_meal_category(self, category_id: str) -> None:
+        """Delete a category; its meals stay in the library, uncategorised."""
+        with self._connection() as conn:
+            conn.execute("UPDATE meal_recipes SET category_id = NULL WHERE category_id = ?", (category_id,))
+            conn.execute("DELETE FROM meal_categories WHERE id = ?", (category_id,))
+
     def get_meal_recipes(self) -> list[dict]:
         with self._connection() as conn:
             cur = conn.execute("SELECT * FROM meal_recipes ORDER BY name")
@@ -1261,9 +1356,13 @@ class SkydarkDatabase:
         name: str,
         ingredients: list[dict] | None = None,
         instructions: str | None = None,
+        category_id: str | None = None,
     ) -> str:
         with self._connection() as conn:
-            return self._insert_recipe(conn, name, ingredients, instructions)
+            id_ = self._insert_recipe(conn, name, ingredients, instructions)
+            if category_id:
+                conn.execute("UPDATE meal_recipes SET category_id = ? WHERE id = ?", (category_id, id_))
+            return id_
 
     def update_meal_recipe(
         self,
@@ -1271,8 +1370,9 @@ class SkydarkDatabase:
         name: str | None = None,
         ingredients: list[dict] | None = None,
         instructions: str | None = None,
+        category_id: str | None = None,
     ) -> None:
-        """Update a library meal. Linked planned meals pick this up automatically;
+        """Update a library meal. category_id "" clears the category. Linked planned meals pick this up automatically;
         custom versions keep their own details (and re-link if they now match)."""
         with self._connection() as conn:
             if name is not None:
@@ -1280,6 +1380,10 @@ class SkydarkDatabase:
             if instructions is not None:
                 conn.execute(
                     "UPDATE meal_recipes SET instructions = ? WHERE id = ?", (instructions, recipe_id)
+                )
+            if category_id is not None:
+                conn.execute(
+                    "UPDATE meal_recipes SET category_id = ? WHERE id = ?", (category_id or None, recipe_id)
                 )
             if ingredients is not None:
                 self._replace_recipe_ingredients(conn, recipe_id, ingredients)

@@ -193,6 +193,20 @@ export default function ShoppingView() {
   }, [skydark?.data?.connection, skydark?.data?.meals]);
 
   const meals = skydark?.data?.connection ? serverMeals : localMeals;
+
+  /** Planned meal id -> its library meal's category (for labels). */
+  const mealCategory = useMemo(() => {
+    const out = new Map<string, { name: string; color: string }>();
+    const data = skydark?.data;
+    if (!data?.connection) return out;
+    const cats = new Map((data.mealCategories ?? []).map((c) => [c.id, c]));
+    const recipeCat = new Map((data.recipes ?? []).map((r) => [r.id, r.category_id ?? ""]));
+    for (const m of data.meals ?? []) {
+      const cat = cats.get(recipeCat.get(m.meal_recipe_id ?? "") ?? "");
+      if (cat) out.set(m.id, { name: cat.name, color: cat.color ?? "#9CA3AF" });
+    }
+    return out;
+  }, [skydark?.data]);
   const [showPinPrompt, setShowPinPrompt] = useState(false);
   const pendingActionRef = useRef<(() => void) | null>(null);
 
@@ -375,8 +389,16 @@ export default function ShoppingView() {
           onClick={() => toggleExpanded(meal.id)}
           className="w-full flex flex-col gap-1 p-3 min-h-[44px] text-left hover:bg-gray-50 transition-colors"
         >
-          <span className="text-xs font-medium uppercase tracking-wide text-skydark-text-secondary">
-            {showDate ? `${dayLabel(meal.date)} · ${meal.mealType}` : meal.mealType}
+          <span className="flex items-center justify-between gap-2 text-xs font-medium uppercase tracking-wide text-skydark-text-secondary">
+            <span>{showDate ? `${dayLabel(meal.date)} · ${meal.mealType}` : meal.mealType}</span>
+            {mealCategory.get(meal.id) && (
+              <span
+                className="rounded-full px-2 py-0.5 normal-case tracking-normal text-white"
+                style={{ backgroundColor: mealCategory.get(meal.id)!.color }}
+              >
+                {mealCategory.get(meal.id)!.name}
+              </span>
+            )}
           </span>
           <span className="font-medium text-skydark-text line-clamp-2">{meal.name}</span>
           <span className="flex items-center justify-between gap-2 text-sm text-skydark-text-secondary">

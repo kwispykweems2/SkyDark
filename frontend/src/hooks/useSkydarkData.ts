@@ -16,6 +16,7 @@ import {
   fetchPoints,
   fetchRewards,
   fetchMealRecipes,
+  type SkydarkMealCategory,
   eventToCalendarEvent,
   type SkydarkEvent,
   type SkydarkList,
@@ -37,6 +38,7 @@ export interface SkydarkDataState {
   listItems: Record<string, SkydarkListItem[]>;
   meals: SkydarkMeal[];
   recipes: SkydarkMealRecipe[];
+  mealCategories: SkydarkMealCategory[];
   familyMembers: FamilyMember[];
   config: { family_name?: string; weather_entity?: string; panel_url?: string; version?: string | null } | null;
   pointsByMember: Record<string, number>;
@@ -53,6 +55,7 @@ const initialState: SkydarkDataState = {
   listItems: {},
   meals: [],
   recipes: [],
+  mealCategories: [],
   familyMembers: [],
   config: null,
   pointsByMember: {},
@@ -90,7 +93,7 @@ export function useSkydarkData(): {
           fetchConfig(conn),
           fetchPoints(conn),
           fetchRewards(conn),
-          fetchMealRecipes(conn).catch(() => ({ recipes: [] as SkydarkMealRecipe[] })),
+          fetchMealRecipes(conn).catch(() => ({ recipes: [] as SkydarkMealRecipe[], categories: [] as SkydarkMealCategory[] })),
         ]);
 
       const events: CalendarEvent[] = (eventsRes.events ?? []).map((e: SkydarkEvent) => eventToCalendarEvent(e));
@@ -112,6 +115,7 @@ export function useSkydarkData(): {
         listItems,
         meals: mealVersion === mealRequest.current ? mealsRes.meals ?? [] : prev.meals,
         recipes: recipesRes.recipes ?? [],
+        mealCategories: recipesRes.categories ?? [],
         familyMembers: Array.isArray(familyRes.family_members) ? familyRes.family_members : [],
         config,
         pointsByMember: pointsRes.points_by_member ?? {},

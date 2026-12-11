@@ -3,7 +3,7 @@ import { format, parseISO } from "date-fns";
 import Modal from "../Common/Modal";
 import CloseIcon from "../Common/CloseIcon";
 import { PencilIcon, MealPicture } from "./MealIcons";
-import type { MealIngredient, MealRecipe, MealSlot } from "../../types/meals";
+import type { MealCategory, MealIngredient, MealRecipe, MealSlot } from "../../types/meals";
 import {
   applyToLibrary,
   detailsDiffer,
@@ -26,6 +26,8 @@ export type SaveMealPayload = {
   imageUrl?: string;
   instructions?: string;
   slotId?: string;
+  /** Set only when the library meal's category was changed: [recipe id, category id or ""]. */
+  categoryChange?: { recipeId: string; categoryId: string };
 };
 
 export type RecipeUsage = {
@@ -58,6 +60,8 @@ interface MealModalProps {
   getRecipeUsage?: (recipeId: string) => Promise<RecipeUsage>;
   /** Update a library recipe (when editing from view recipe). */
   onUpdateRecipe?: (recipeId: string, data: SaveMealPayload) => void;
+  /** Library categories (category picker shown for library meals). */
+  categories?: MealCategory[];
 }
 
 const emptyIngredient: MealIngredient = { name: "", quantity: "", unit: "" };
@@ -109,6 +113,7 @@ export default function MealModal({
   onRemoveFromLibrary,
   getRecipeUsage,
   onUpdateRecipe,
+  categories = [],
 }: MealModalProps) {
   const isEdit = !!editSlot;
   const isViewRecipe = !!viewRecipe && !editSlot && !slotForModal;
@@ -124,6 +129,7 @@ export default function MealModal({
   /** Differences the user chose to send to the library on Save ("name", "instructions", "ing:<key>"). */
   const [staged, setStaged] = useState<Set<string>>(new Set());
   const [imageUrl, setImageUrl] = useState<string | undefined>(undefined);
+  const [categoryId, setCategoryId] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [usage, setUsage] = useState<RecipeUsage | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
@@ -139,6 +145,9 @@ export default function MealModal({
     [editSlot?.recipeId, recipes]
   );
   const libMap = useMemo(() => libraryIndex(libRecipe?.ingredients), [libRecipe]);
+  /** The library meal whose category the picker edits. */
+  const categoryRecipe = isViewRecipe ? viewRecipe : libRecipe;
+  const originalCategoryId = categoryRecipe?.categoryId ?? "";
 
   useEffect(() => {
     if (open) {
@@ -150,6 +159,9 @@ export default function MealModal({
       setDeleteTarget(null);
       setUsage(null);
       setUsageError(null);
+      setCategoryId(
+        (editSlot?.recipeId ? recipes.find((r) => r.id === editSlot.recipeId)?.categoryId : viewRecipe?.categoryId) ?? ""
+      );
       if (editSlot) {
         setName(editSlot.name);
         setIngredients(
@@ -256,6 +268,10 @@ export default function MealModal({
       imageUrl,
       instructions: dayDetails.instructions,
       slotId: editSlot?.id,
+      categoryChange:
+        categoryRecipe && categoryId !== originalCategoryId
+          ? { recipeId: categoryRecipe.id, categoryId }
+          : undefined,
     };
     if (isViewRecipe && viewRecipe && onUpdateRecipe) {
       onUpdateRecipe(viewRecipe.id, payload);
@@ -662,6 +678,28 @@ export default function MealModal({
               />
               {libRecipe && libraryLinkLine("name", nameDiff, <>Library: “{libRecipe.name}”.</>)}
             </div>
+            {categoryRecipe && categories.length > 0 && (
+              <div>
+                <span className="block text-sm font-medium text-skydark-text mb-1">Category</span>
+                <div className="flex flex-wrap gap-2">
+                  {[...categories, { id: "", name: "None", color: "#9CA3AF" }].map((c) => {
+                    const on = categoryId === c.id;
+                    return (
+                      <button
+                        key={c.id || "none"}
+                        type="button"
+                        onClick={() => setCategoryId(c.id)}
+                        className="rounded-full px-3 min-h-[36px] text-sm font-medium border-2"
+                        style={on ? { backgroundColor: c.color, borderColor: c.color, color: "white" } : { borderColor: c.color }}
+                        aria-pressed={on}
+                      >
+                        {c.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-sm font-medium text-skydark-text mb-1">Photo</label>

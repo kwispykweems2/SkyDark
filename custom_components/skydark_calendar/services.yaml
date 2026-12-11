@@ -603,3 +603,53 @@ sync_calendars:
       default: false
       selector:
         boolean:
+
+add_meal_category:
+  name: Add meal category
+  description: Add a category for library meals.
+  fields:
+    name:
+      name: Name
+      required: true
+      selector:
+        text:
+    color:
+      name: Colour
+      description: Hex colour, e.g. #F59E0B.
+      selector:
+        text:
+
+update_meal_category:
+  name: Update meal category
+  description: Rename, recolour or move a meal category.
+  fields:
+    category_id:
+      name: Category ID
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      selector:
+        text:
+    color:
+      name: Colour
+      selector:
+        text:
+    position:
+      name: Position
+      description: New 0-based position in the list.
+      selector:
+        number:
+          min: 0
+          max: 100
+
+delete_meal_category:
+  name: Delete meal category
+  description: Delete a category. Its meals stay in the library, uncategorised.
+  fields:
+    category_id:
+      name: Category ID
+      required: true
+      selector:
+        text:

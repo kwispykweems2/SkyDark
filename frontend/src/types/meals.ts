@@ -4,9 +4,17 @@ export interface MealIngredient {
   unit: string;
 }
 
+export interface MealCategory {
+  id: string;
+  name: string;
+  color?: string;
+}
+
 export interface MealRecipe {
   id: string;
   name: string;
+  /** Library category id (one per meal); undefined = uncategorised ("Other"). */
+  categoryId?: string;
   ingredients: MealIngredient[];
   imageUrl?: string;
   instructions?: string;

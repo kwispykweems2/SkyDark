@@ -45,6 +45,9 @@ SERVICE_DELETE_MEAL = "delete_meal"
 SERVICE_ADD_MEAL_RECIPE = "add_meal_recipe"
 SERVICE_DELETE_MEAL_RECIPE = "delete_meal_recipe"
 SERVICE_UPDATE_MEAL_RECIPE = "update_meal_recipe"
+SERVICE_ADD_MEAL_CATEGORY = "add_meal_category"
+SERVICE_UPDATE_MEAL_CATEGORY = "update_meal_category"
+SERVICE_DELETE_MEAL_CATEGORY = "delete_meal_category"
 SERVICE_ADD_FAMILY_MEMBER = "add_family_member"
 SERVICE_UPDATE_FAMILY_MEMBER = "update_family_member"
 SERVICE_DELETE_FAMILY_MEMBER = "delete_family_member"
@@ -53,6 +56,9 @@ SERVICE_SEND_NOTIFICATION = "send_notification"
 SERVICE_SYNC_CALENDARS = "sync_calendars"
 
 SERVICES = (
+    SERVICE_ADD_MEAL_CATEGORY,
+    SERVICE_UPDATE_MEAL_CATEGORY,
+    SERVICE_DELETE_MEAL_CATEGORY,
     SERVICE_ADD_EVENT,
     SERVICE_UPDATE_EVENT,
     SERVICE_DELETE_EVENT,
@@ -241,6 +247,7 @@ ADD_MEAL_RECIPE_SCHEMA = vol.Schema(
             ],
         ),
         vol.Optional("instructions"): vol.Any(None, cv.string),
+        vol.Optional("category_id"): vol.Any(None, cv.string),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -262,7 +269,29 @@ UPDATE_MEAL_RECIPE_SCHEMA = vol.Schema(
             ],
         ),
         vol.Optional("instructions"): vol.Any(None, cv.string),
+        # "" removes the meal from its category.
+        vol.Optional("category_id"): vol.Any(None, cv.string),
     },
+    extra=vol.PREVENT_EXTRA,
+)
+
+ADD_MEAL_CATEGORY_SCHEMA = vol.Schema(
+    {vol.Required("name"): cv.string, vol.Optional("color"): cv.string},
+    extra=vol.PREVENT_EXTRA,
+)
+
+UPDATE_MEAL_CATEGORY_SCHEMA = vol.Schema(
+    {
+        vol.Required("category_id"): cv.string,
+        vol.Optional("name"): cv.string,
+        vol.Optional("color"): cv.string,
+        vol.Optional("position"): vol.Coerce(int),
+    },
+    extra=vol.PREVENT_EXTRA,
+)
+
+DELETE_MEAL_CATEGORY_SCHEMA = vol.Schema(
+    {vol.Required("category_id"): cv.string},
     extra=vol.PREVENT_EXTRA,
 )
 
@@ -620,7 +649,29 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             name=call.data["name"],
             ingredients=call.data.get("ingredients", []),
             instructions=call.data.get("instructions"),
+            category_id=call.data.get("category_id"),
         )
+
+    async def add_meal_category(call: ServiceCall) -> None:
+        db = _get_db(hass)
+        await _run_db(hass, db.add_meal_category, call.data["name"], call.data.get("color"))
+
+    async def update_meal_category(call: ServiceCall) -> None:
+        db = _get_db(hass)
+        await _run_db(
+            hass,
+            partial(
+                db.update_meal_category,
+                call.data["category_id"],
+                name=call.data.get("name"),
+                color=call.data.get("color"),
+                position=call.data.get("position"),
+            ),
+        )
+
+    async def delete_meal_category(call: ServiceCall) -> None:
+        db = _get_db(hass)
+        await _run_db(hass, db.delete_meal_category, call.data["category_id"])
 
     async def update_meal_recipe(call: ServiceCall) -> None:
         db = _get_db(hass)
@@ -632,6 +683,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
                 name=call.data.get("name"),
                 ingredients=call.data.get("ingredients"),
                 instructions=call.data.get("instructions"),
+                category_id=call.data.get("category_id"),
             ),
         )
 
@@ -776,6 +828,9 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         (SERVICE_ADD_MEAL_RECIPE, add_meal_recipe, ADD_MEAL_RECIPE_SCHEMA),
         (SERVICE_DELETE_MEAL_RECIPE, delete_meal_recipe, DELETE_MEAL_RECIPE_SCHEMA),
         (SERVICE_UPDATE_MEAL_RECIPE, update_meal_recipe, UPDATE_MEAL_RECIPE_SCHEMA),
+        (SERVICE_ADD_MEAL_CATEGORY, add_meal_category, ADD_MEAL_CATEGORY_SCHEMA),
+        (SERVICE_UPDATE_MEAL_CATEGORY, update_meal_category, UPDATE_MEAL_CATEGORY_SCHEMA),
+        (SERVICE_DELETE_MEAL_CATEGORY, delete_meal_category, DELETE_MEAL_CATEGORY_SCHEMA),
         (SERVICE_ADD_FAMILY_MEMBER, add_family_member, ADD_FAMILY_MEMBER_SCHEMA),
         (SERVICE_UPDATE_FAMILY_MEMBER, update_family_member, UPDATE_FAMILY_MEMBER_SCHEMA),
         (SERVICE_DELETE_FAMILY_MEMBER, delete_family_member, DELETE_FAMILY_MEMBER_SCHEMA),

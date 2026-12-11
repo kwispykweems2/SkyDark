@@ -81,6 +81,14 @@ export interface SkydarkMealRecipe {
   created_at?: string | null;
   ingredients?: { name: string; quantity?: string; unit?: string }[];
   instructions?: string | null;
+  category_id?: string | null;
+}
+
+export interface SkydarkMealCategory {
+  id: string;
+  name: string;
+  color?: string | null;
+  position?: number;
 }
 
 export interface SkydarkConfig {
@@ -195,7 +203,9 @@ export async function fetchRewards(conn: Connection): Promise<{ rewards: Skydark
   return send(conn, { type: "skydark_calendar/get_rewards" });
 }
 
-export async function fetchMealRecipes(conn: Connection): Promise<{ recipes: SkydarkMealRecipe[] }> {
+export async function fetchMealRecipes(
+  conn: Connection
+): Promise<{ recipes: SkydarkMealRecipe[]; categories?: SkydarkMealCategory[] }> {
   return send(conn, { type: "skydark_calendar/get_meal_recipes" });
 }
 
@@ -439,13 +449,34 @@ export async function serviceDeleteMeal(conn: Connection, mealId: string): Promi
 
 export async function serviceAddMealRecipe(
   conn: Connection,
-  data: { name: string; ingredients?: { name: string; quantity?: string; unit?: string }[]; instructions?: string }
+  data: {
+    name: string;
+    ingredients?: { name: string; quantity?: string; unit?: string }[];
+    instructions?: string;
+    category_id?: string;
+  }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "add_meal_recipe", {
     name: data.name,
     ingredients: data.ingredients ?? [],
     ...(data.instructions !== undefined ? { instructions: data.instructions } : {}),
+    ...(data.category_id ? { category_id: data.category_id } : {}),
   });
+}
+
+export async function serviceAddMealCategory(conn: Connection, data: { name: string; color?: string }): Promise<unknown> {
+  return callService(conn, DOMAIN, "add_meal_category", data);
+}
+
+export async function serviceUpdateMealCategory(
+  conn: Connection,
+  data: { category_id: string; name?: string; color?: string; position?: number }
+): Promise<unknown> {
+  return callService(conn, DOMAIN, "update_meal_category", data);
+}
+
+export async function serviceDeleteMealCategory(conn: Connection, categoryId: string): Promise<unknown> {
+  return callService(conn, DOMAIN, "delete_meal_category", { category_id: categoryId });
 }
 
 export async function serviceUpdateMealRecipe(
@@ -455,6 +486,8 @@ export async function serviceUpdateMealRecipe(
     name?: string;
     ingredients?: { name: string; quantity?: string; unit?: string }[];
     instructions?: string;
+    /** "" removes the meal from its category. */
+    category_id?: string;
   }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "update_meal_recipe", data);
