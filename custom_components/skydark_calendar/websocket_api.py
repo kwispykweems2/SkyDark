@@ -452,14 +452,15 @@ async def websocket_get_meal_recipes(
     connection: websocket_api.ActiveConnection,
     msg: dict[str, Any],
 ) -> None:
-    """Return meal recipes with ingredients."""
+    """Return meal recipes with ingredients, plus the meal categories."""
     db = _get_db(hass)
     if not db:
         connection.send_error(msg["id"], "not_ready", "Integration not loaded")
         return
     try:
         recipes = await hass.async_add_executor_job(db.get_meal_recipes_with_ingredients)
-        connection.send_result(msg["id"], {"recipes": recipes})
+        categories = await hass.async_add_executor_job(db.get_meal_categories)
+        connection.send_result(msg["id"], {"recipes": recipes, "categories": categories})
     except Exception as e:
         _LOGGER.exception("websocket get_meal_recipes failed: %s", e)
         connection.send_error(msg["id"], "failed", "An error occurred loading recipes.")
