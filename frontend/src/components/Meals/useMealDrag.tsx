@@ -6,6 +6,9 @@
  *  - Touch: hold a meal still for HOLD_MS, then move it. Moving sooner is a normal
  *    swipe, so the grid and the popular row still scroll when you swipe on a meal.
  *  - Mouse: press and move a few pixels.
+ *  - The floating copy is drawn GHOST_LIFT_PX above the finger (so it is not hidden under it).
+ *    The copy is what you aim with: drop targets, and the edge auto-scroll, follow the
+ *    copy's centre, not the finger.
  *  - Drop targets are elements with data-meal-drop="<yyyy-MM-dd>|<meal type>".
  *  - While dragging near the left/right edge of the scrolling grid, it scrolls; near the
  *    top/bottom of the page's scrolling area, the page scrolls.
@@ -19,6 +22,8 @@ const TOUCH_SLOP_PX = 10;
 const MOUSE_SLOP_PX = 5;
 const EDGE_PX = 64;
 const MAX_SCROLL_STEP = 14;
+/** How far above the finger/pointer the floating copy of the meal is drawn. */
+export const GHOST_LIFT_PX = 40;
 
 export interface DropCell {
   date: string;
@@ -83,8 +88,11 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
       let published = "";
       const vScroller = verticalScroller(source);
 
+      // The point being aimed with: the centre of the floating copy (above the finger).
+      const aimY = () => y - GHOST_LIFT_PX;
+
       const hitTest = () => {
-        const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-meal-drop]");
+        const el = document.elementFromPoint(x, aimY())?.closest<HTMLElement>("[data-meal-drop]");
         const raw = el?.dataset.mealDrop;
         if (raw) {
           const i = raw.indexOf("|");
@@ -101,7 +109,7 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
         const g = ghostRef.current;
         if (g) {
           g.style.left = `${x}px`;
-          g.style.top = `${y - 56}px`;
+          g.style.top = `${aimY()}px`;
         }
         const key = `${over ? dropAttr(over.date, over.mealType) : ""}/${overOk}`;
         if (key !== published || !g) {
@@ -113,10 +121,11 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
       const autoScroll = () => {
         if (!active || finished) return;
         let moved = false;
+        const ay = aimY();
         const el = optsRef.current.scrollRef?.current;
         if (el && el.clientWidth > 0) {
           const r = el.getBoundingClientRect();
-          if (y >= r.top && y <= r.bottom) {
+          if (ay >= r.top && ay <= r.bottom) {
             const step = edgeStep(r.left + EDGE_PX - x) ? -edgeStep(r.left + EDGE_PX - x) : edgeStep(x - (r.right - EDGE_PX));
             if (step) {
               el.scrollLeft += step;
@@ -129,8 +138,8 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
           const r = isDoc ? { top: 0, bottom: window.innerHeight } : vScroller.getBoundingClientRect();
           const top = Math.max(0, r.top);
           const bottom = Math.min(window.innerHeight, r.bottom);
-          const up = edgeStep(top + EDGE_PX - y);
-          const step = up ? -up : edgeStep(y - (bottom - EDGE_PX));
+          const up = edgeStep(top + EDGE_PX - ay);
+          const step = up ? -up : edgeStep(ay - (bottom - EDGE_PX));
           if (step) {
             const before = vScroller.scrollTop;
             vScroller.scrollTop += step;
@@ -272,7 +281,7 @@ export function useMealDrag<P>({ canDrop, onDrop, scrollRef }: Options<P>) {
     <div
       ref={ghostRef}
       className="fixed z-[60] pointer-events-none -translate-x-1/2 -translate-y-1/2 rounded-xl border-2 border-skydark-accent bg-white shadow-skydark-modal px-3 py-2 text-sm font-medium text-skydark-text max-w-[12rem] flex items-center gap-2 opacity-95"
-      style={{ left: drag.x, top: drag.y - 56 }}
+      style={{ left: drag.x, top: drag.y - GHOST_LIFT_PX }}
     >
       {drag.label}
     </div>
