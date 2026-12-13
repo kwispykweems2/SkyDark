@@ -103,6 +103,24 @@ describe("Highlight of the event being added", () => {
   });
 });
 
+describe("Month view height", () => {
+  it("shares the available height between the weeks, keeping each day at least 100px", () => {
+    const { container } = render(<MonthView currentDate={day} events={[]} familyMembers={[]} />);
+    const grid = container.firstChild as HTMLElement;
+    expect(grid.className).toContain("flex-1");
+    // December 2026 spans five weeks: a header row, then five equal rows.
+    expect(grid.getAttribute("style")).toContain("grid-template-rows: auto repeat(5, 1fr)");
+    const cell = screen.getByRole("button", { name: "Monday, December 14, 2026" }).parentElement as HTMLElement;
+    expect(cell.className).toContain("min-h-[100px]");
+  });
+
+  it("uses six rows for a month that spans six weeks", () => {
+    // May 2026 starts on a Friday and ends on a Sunday: six weeks.
+    const { container } = render(<MonthView currentDate={new Date(2026, 4, 15)} events={[]} familyMembers={[]} />);
+    expect((container.firstChild as HTMLElement).getAttribute("style")).toContain("repeat(6, 1fr)");
+  });
+});
+
 describe("Month view tap", () => {
   it("opens the day view when anywhere in a day cell is tapped", () => {
     const onDateClick = vi.fn();

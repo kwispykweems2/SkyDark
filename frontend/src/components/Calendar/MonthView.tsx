@@ -63,7 +63,13 @@ export default function MonthView({
   const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
   return (
-    <div className="grid grid-cols-7 gap-px bg-gray-200 rounded-lg overflow-auto min-h-0">
+    // The weeks share the height that is available. Each row is "1fr" (minmax(auto, 1fr)), so a week
+    // is never shorter than its tallest day needs (at least 100px) and the grid scrolls if they
+    // don't all fit.
+    <div
+      className="grid grid-cols-7 gap-px bg-gray-200 rounded-lg overflow-auto flex-1 min-h-0"
+      style={{ gridTemplateRows: `auto repeat(${days.length / 7}, 1fr)` }}
+    >
       {weekDays.map((wd) => (
         <div
           key={wd}
