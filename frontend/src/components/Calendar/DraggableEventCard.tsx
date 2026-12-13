@@ -15,6 +15,8 @@ interface DraggableEventCardProps {
   height: number;
   onEventClick?: (event: CalendarEvent) => void;
   onEventMove?: (eventId: string, newStart: Date, newEnd: Date) => void;
+  /** Called when a drag of this card ends, wherever it was dropped. */
+  onDragEnd?: () => void;
 }
 
 export default function DraggableEventCard({
@@ -24,6 +26,7 @@ export default function DraggableEventCard({
   height,
   onEventClick,
   onEventMove,
+  onDragEnd,
 }: DraggableEventCardProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const profileIds = normalizeCalendarIds(event.calendar_id);
@@ -41,6 +44,7 @@ export default function DraggableEventCard({
       isDragging: monitor.isDragging(),
     }),
     end: (item, monitor) => {
+      onDragEnd?.();
       const dropResult = monitor.getDropResult<{ date: Date; hour: number; minute: number }>();
       if (dropResult && item && onEventMove) {
         const newStart = new Date(dropResult.date);
@@ -68,7 +72,10 @@ export default function DraggableEventCard({
         padding: "3px 6px",
         opacity: isDragging ? 0.5 : 1,
       }}
-      onClick={() => onEventClick?.(event)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onEventClick?.(event);
+      }}
     >
       <EventBlockText event={event} familyMembers={familyMembers} height={height} />
     </button>

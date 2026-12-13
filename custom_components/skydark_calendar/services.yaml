@@ -30,6 +30,11 @@ add_event:
       description: Assign to family member calendar
       selector:
         text:
+    calendar_ids:
+      name: Family member IDs
+      description: Assign to several family members. The first one is also stored as calendar_id.
+      selector:
+        object:
     description:
       name: Description
       selector:
@@ -246,6 +251,11 @@ update_event:
       name: Calendar / family member ID
       selector:
         text:
+    calendar_ids:
+      name: Family member IDs
+      description: Assign to several family members (an empty list clears the assignees).
+      selector:
+        object:
     description:
       name: Description
       selector:

@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS events (
   all_day INTEGER DEFAULT 0,
   location TEXT,
   calendar_id TEXT,
+  calendar_ids TEXT,
   external_id TEXT,
   external_source TEXT,
   recurrence_rule TEXT,
@@ -338,6 +339,9 @@ class SkydarkDatabase:
                 self._migrate_meals_to_links(conn)
             if not self._column_exists(conn, "events", "sync_push_targets"):
                 conn.execute("ALTER TABLE events ADD COLUMN sync_push_targets TEXT")
+            if not self._column_exists(conn, "events", "calendar_ids"):
+                # All assignees of an event (JSON list). calendar_id keeps the first one, since it is a foreign key.
+                conn.execute("ALTER TABLE events ADD COLUMN calendar_ids TEXT")
             if not self._column_exists(conn, "points_log", "completion_date"):
                 conn.execute("ALTER TABLE points_log ADD COLUMN completion_date TEXT")
             self._seed_if_empty(conn)
@@ -421,9 +425,41 @@ class SkydarkDatabase:
                 values,
             )
 
+    def _clean_assignee_ids(self, ids: list[str] | None) -> list[str]:
+        """Ids of existing family members from `ids`, in order and without duplicates."""
+        if not ids:
+            return []
+        with self._connection() as conn:
+            known = {row[0] for row in conn.execute("SELECT id FROM family_members")}
+        cleaned: list[str] = []
+        for raw in ids:
+            member_id = str(raw).strip()
+            if member_id in known and member_id not in cleaned:
+                cleaned.append(member_id)
+        return cleaned
+
+    @staticmethod
+    def _encode_assignees(ids: list[str]) -> str | None:
+        """calendar_ids column value: a JSON list when an event has several assignees, else NULL."""
+        return json.dumps(ids) if len(ids) > 1 else None
+
     def delete_family_member(self, id_: str) -> None:
         """Remove a member and detach related rows so FKs cannot block the delete."""
         with self._connection() as conn:
+            # Events shared with other members keep the remaining assignees.
+            shared = conn.execute(
+                "SELECT id, calendar_ids FROM events WHERE calendar_ids LIKE ?", (f"%{id_}%",)
+            ).fetchall()
+            for row in shared:
+                try:
+                    current = json.loads(row["calendar_ids"])
+                except (TypeError, ValueError):
+                    current = []
+                remaining = [m for m in current if m != id_]
+                conn.execute(
+                    "UPDATE events SET calendar_id = ?, calendar_ids = ? WHERE id = ?",
+                    (remaining[0] if remaining else None, self._encode_assignees(remaining), row["id"]),
+                )
             conn.execute("UPDATE events SET calendar_id = NULL WHERE calendar_id = ?", (id_,))
             conn.execute("DELETE FROM tasks WHERE assignee_id = ?", (id_,))
             conn.execute("UPDATE lists SET owner_id = NULL WHERE owner_id = ?", (id_,))
@@ -470,13 +506,20 @@ class SkydarkDatabase:
         external_source: str | None = None,
         sync_push_targets: str | None = None,
         event_id: str | None = None,
+        calendar_ids: list[str] | None = None,
     ) -> str:
         id_ = event_id or str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
+        encoded_ids = None
+        if calendar_ids is not None:
+            # Several assignees: calendar_id holds the first, calendar_ids the whole list.
+            assignees = self._clean_assignee_ids(calendar_ids)
+            calendar_id = assignees[0] if assignees else None
+            encoded_ids = self._encode_assignees(assignees)
         with self._connection() as conn:
             conn.execute(
-                """INSERT INTO events (id, title, description, start_time, end_time, all_day, location, calendar_id, external_id, external_source, recurrence_rule, color, created_at, updated_at, sync_push_targets)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO events (id, title, description, start_time, end_time, all_day, location, calendar_id, calendar_ids, external_id, external_source, recurrence_rule, color, created_at, updated_at, sync_push_targets)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     id_,
                     title,
@@ -486,6 +529,7 @@ class SkydarkDatabase:
                     1 if all_day else 0,
                     location or "",
                     calendar_id,
+                    encoded_ids,
                     external_id,
                     external_source,
                     recurrence_rule,
@@ -512,6 +556,7 @@ class SkydarkDatabase:
             "all_day",
             "location",
             "calendar_id",
+            "calendar_ids",
             "color",
             "recurrence_rule",
             "external_id",
@@ -520,9 +565,20 @@ class SkydarkDatabase:
         }
         updates = []
         values = []
+        if "calendar_ids" in kwargs:
+            # Full assignee list: calendar_id follows the first one; an empty list clears both.
+            assignees = self._clean_assignee_ids(kwargs["calendar_ids"])
+            updates += ["calendar_id = ?", "calendar_ids = ?"]
+            values += [assignees[0] if assignees else None, self._encode_assignees(assignees)]
         for k, v in kwargs.items():
-            if k not in allowed:
+            if k not in allowed or k == "calendar_ids":
                 continue
+            if k == "calendar_id":
+                if "calendar_ids" in kwargs:
+                    continue
+                # A single assignee: drop any stale multi-assignee list.
+                updates.append("calendar_ids = ?")
+                values.append(None)
             if k in ("start_time", "end_time") and hasattr(v, "isoformat"):
                 v = v.isoformat()
             if k == "all_day":

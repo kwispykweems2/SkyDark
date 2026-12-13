@@ -43,6 +43,8 @@ interface WeekViewProps {
   familyMembers: FamilyMember[];
   onEventClick?: (event: CalendarEvent) => void;
   onEventMove?: (eventId: string, newStart: Date, newEnd: Date) => void;
+  /** Called with the start of the tapped 30-minute slot when empty space in a day is tapped. */
+  onEmptySlotClick?: (start: Date) => void;
 }
 
 export interface WeekViewRef {
@@ -50,7 +52,7 @@ export interface WeekViewRef {
 }
 
 const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
-  { currentDate, events, familyMembers, onEventClick, onEventMove },
+  { currentDate, events, familyMembers, onEventClick, onEventMove, onEmptySlotClick },
   ref
 ) {
   const weekStart = startOfWeek(currentDate);
@@ -58,6 +60,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastInitializedWeekRef = useRef<string | null>(null);
   const fullDayHeightRef = useRef<number>(0);
+  const lastDragEndRef = useRef(0);
   const [now, setNow] = useState(() => new Date());
   const [timeStripHeight, setTimeStripHeight] = useState(DEFAULT_VIEWPORT_PX);
   const weekContainsToday = days.some((d) => isSameDay(d, now));
@@ -68,6 +71,19 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
   const fullDayHeight = HOURS.length * pixelsPerHour;
   fullDayHeightRef.current = fullDayHeight;
   const currentTimeTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * pixelsPerHour;
+
+  // Tap on empty space in a day column: the start of the tapped 30-minute slot.
+  const handleColumnClick = (e: React.MouseEvent<HTMLDivElement>, day: Date) => {
+    if (!onEmptySlotClick) return;
+    // Releasing a mouse drag inside the same column also produces a click; that isn't a tap.
+    if (Date.now() - lastDragEndRef.current < 400) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const minutes = ((e.clientY - rect.top) / pixelsPerHour) * 60;
+    const slot = Math.min(Math.max(Math.floor(minutes / 30) * 30, 0), 23 * 60 + 30);
+    const start = new Date(day);
+    start.setHours(Math.floor(slot / 60), slot % 60, 0, 0);
+    onEmptySlotClick(start);
+  };
 
   useEffect(() => {
     const tick = () => setNow(new Date());
@@ -229,6 +245,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                         key={d.toISOString()}
                         className="bg-skydark-bg relative"
                         style={{ minHeight: fullDayHeight }}
+                        onClick={(e) => handleColumnClick(e, d)}
                       >
                         {format(d, "yyyy-MM-dd") === currentDayKey && (
                           <div
@@ -241,7 +258,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                         {HOURS.slice(1).map((h) => (
                           <div
                             key={h}
-                            className="border-t border-gray-200"
+                            className="border-t border-gray-200 pointer-events-none"
                             style={{ height: pixelsPerHour - 1 }}
                           />
                         ))}
@@ -261,6 +278,9 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                               height={height}
                               onEventClick={onEventClick}
                               onEventMove={onEventMove}
+                              onDragEnd={() => {
+                                lastDragEndRef.current = Date.now();
+                              }}
                             />
                           );
                         })}

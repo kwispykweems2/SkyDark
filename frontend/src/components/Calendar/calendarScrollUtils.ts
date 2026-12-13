@@ -62,3 +62,11 @@ export function getInitialScrollTopForWindow(
   const scrollToMinutes = minutesFromMidnight - (visibleHours / 2) * 60;
   return (scrollToMinutes / 60) * pixelsPerHour;
 }
+
+/** Screens at least this wide count as wide screens (Tailwind's `md`). */
+export const WIDE_SCREEN_QUERY = "(min-width: 768px)";
+
+/** View a tapped date in the Month view opens: the Day view is too stretched sideways on wide screens. */
+export function viewForTappedDate(isWideScreen: boolean): "week" | "day" {
+  return isWideScreen ? "week" : "day";
+}

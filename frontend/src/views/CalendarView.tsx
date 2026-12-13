@@ -11,6 +11,7 @@ import { useAppContext } from "../contexts/AppContext";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import PinPrompt from "../components/Common/PinPrompt";
 import ChevronIcon from "../components/Common/ChevronIcon";
+import { viewForTappedDate, WIDE_SCREEN_QUERY } from "../components/Calendar/calendarScrollUtils";
 import FloatingActionButton from "../components/Common/FloatingActionButton";
 import { usePinGate } from "../hooks/usePinGate";
 import { serviceAddEvent, serviceUpdateEvent, serviceDeleteEvent } from "../lib/skyDarkApi";
@@ -205,7 +206,10 @@ export default function CalendarView() {
           currentDate={currentDate}
           events={filteredEvents}
           familyMembers={familyMembers}
-          onDateClick={(d) => { setCurrentDate(d); setViewMode("day"); }}
+          onDateClick={(d) => {
+            setCurrentDate(d);
+            setViewMode(viewForTappedDate(window.matchMedia?.(WIDE_SCREEN_QUERY).matches ?? false));
+          }}
           onEventClick={(e) => {
             setSaveError(null);
             setSelectedEvent(e);
@@ -220,6 +224,7 @@ export default function CalendarView() {
           currentDate={currentDate}
           events={filteredEvents}
           familyMembers={familyMembers}
+          onEmptySlotClick={openNewEvent}
           onEventClick={(e) => {
             setSaveError(null);
             setSelectedEvent(e);

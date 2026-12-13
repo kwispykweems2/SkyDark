@@ -17,6 +17,8 @@ export interface SkydarkEvent {
   all_day?: number;
   location?: string | null;
   calendar_id?: string | null;
+  /** All assignees as a JSON list; null when the event has at most one (then calendar_id is the assignee). */
+  calendar_ids?: string | string[] | null;
   color?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -221,15 +223,26 @@ export function parseSyncTargets(raw?: string | null): string[] | null {
   return raw.split(",").map((part) => part.trim()).filter(Boolean);
 }
 
+/** Assignee ids from an array, a JSON list ("[\"a\",\"b\"]") or a comma-separated string. */
+export function parseAssigneeIds(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(String).filter(Boolean);
+  if (typeof value !== "string" || !value.trim()) return [];
+  const text = value.trim();
+  if (text.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
+    } catch {
+      /* fall through to the comma-separated form */
+    }
+  }
+  return text.split(",").map((part) => part.trim()).filter(Boolean);
+}
+
 /** Normalize backend event to frontend CalendarEvent shape */
 export function eventToCalendarEvent(e: SkydarkEvent): CalendarEvent {
-  const calendar_id = e.calendar_id;
-  let ids: string[] | undefined;
-  if (Array.isArray(calendar_id)) {
-    ids = calendar_id.map(String);
-  } else if (typeof calendar_id === "string" && calendar_id) {
-    ids = calendar_id.split(",").map((s) => s.trim()).filter(Boolean);
-  }
+  const several = parseAssigneeIds(e.calendar_ids);
+  const ids = several.length ? several : parseAssigneeIds(e.calendar_id);
   return {
     id: e.id,
     title: e.title,
@@ -238,7 +251,7 @@ export function eventToCalendarEvent(e: SkydarkEvent): CalendarEvent {
     end_time: e.all_day && e.end_time ? e.end_time.slice(0,10) + "T23:59:59" : e.end_time ?? undefined,
     all_day: Boolean(e.all_day),
     location: e.location ?? undefined,
-    calendar_id: ids,
+    calendar_id: ids.length ? ids : undefined,
     recurrence_rule: undefined,
     external_id: e.external_id ?? undefined,
     external_source: e.external_source ?? undefined,
@@ -246,11 +259,21 @@ export function eventToCalendarEvent(e: SkydarkEvent): CalendarEvent {
   };
 }
 
-function calendarIdParam(ids?: string[] | string | null): string | undefined {
-  if (!ids) return undefined;
-  if (Array.isArray(ids)) return ids[0];
-  const first = ids.split(",")[0]?.trim();
-  return first || undefined;
+/**
+ * Assignee fields for add/update service calls. `calendar_id` carries the first assignee, which
+ * works with any backend; `calendar_ids` (the whole list) is only added when it is needed:
+ * for several assignees, and on update to clear them. Without a `calendar_id` key (e.g. when an
+ * event is only moved) the assignees are left alone.
+ */
+export function assigneeFields(
+  data: { calendar_id?: string | string[] | null },
+  isUpdate: boolean
+): { calendar_id?: string; calendar_ids?: string[] } {
+  if (!("calendar_id" in data)) return {};
+  const ids = parseAssigneeIds(data.calendar_id);
+  const fields: { calendar_id?: string; calendar_ids?: string[] } = { calendar_id: ids[0] };
+  if (ids.length > 1 || (isUpdate && ids.length === 0)) fields.calendar_ids = ids;
+  return fields;
 }
 
 // --- HA service calls (skydark_calendar domain) ---
@@ -272,7 +295,7 @@ export async function serviceAddEvent(
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "add_event", {
     ...data,
-    calendar_id: calendarIdParam(data.calendar_id),
+    ...assigneeFields(data, false),
     sync_push_targets: data.sync_push_targets ? JSON.stringify(data.sync_push_targets) : undefined,
   });
 }
@@ -293,7 +316,7 @@ export async function serviceUpdateEvent(
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "update_event", {
     ...data,
-    calendar_id: calendarIdParam(data.calendar_id),
+    ...assigneeFields(data, true),
     sync_push_targets: data.sync_push_targets ? JSON.stringify(data.sync_push_targets) : undefined,
   });
 }
