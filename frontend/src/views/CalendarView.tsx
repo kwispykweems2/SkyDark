@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays } from "date-fns";
+import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, isSameDay } from "date-fns";
 import MonthView from "../components/Calendar/MonthView";
 import WeekView, { type WeekViewRef } from "../components/Calendar/WeekView";
 import DayView, { type DayViewRef } from "../components/Calendar/DayView";
@@ -25,6 +25,7 @@ export default function CalendarView() {
   const [saving, setSaving] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
+  const [newEventStart, setNewEventStart] = useState<Date | null>(null);
   const [tasksProgress, setTasksProgress] = useState(true);
   const [eventsSelectAll, setEventsSelectAll] = useState(true);
   const [memberVisibility, setMemberVisibility] = useState<Record<string, boolean>>({});
@@ -100,6 +101,26 @@ export default function CalendarView() {
   };
   const handleDeleteEvent = (eventId: string) => {
     runIfUnlocked("editDeleteEvents", () => void mutate(conn => serviceDeleteEvent(conn, eventId)));
+  };
+
+  const openNewEvent = (start: Date | null) => {
+    runIfUnlocked("addEvents", () => {
+      setSaveError(null);
+      setSelectedEvent(null);
+      setNewEventStart(start);
+      setEventModalOpen(true);
+    });
+  };
+
+  // "+" button: in day view, prefill the viewed day (9:00 AM unless it's today, which keeps "now").
+  const handleFabAdd = () => {
+    if (viewMode === "day" && !isSameDay(currentDate, new Date())) {
+      const start = new Date(currentDate);
+      start.setHours(9, 0, 0, 0);
+      openNewEvent(start);
+    } else {
+      openNewEvent(null);
+    }
   };
 
   const goPrev = () => {
@@ -245,6 +266,7 @@ export default function CalendarView() {
             setSelectedEvent(e);
             setEventModalOpen(true);
           }}
+          onEmptySlotClick={openNewEvent}
         />
       )}
 
@@ -255,6 +277,7 @@ export default function CalendarView() {
           setSelectedEvent(null);
         }}
         event={selectedEvent}
+        initialStart={newEventStart}
         familyMembers={familyMembers}
         onSave={handleSaveEvent}
         saving={saving}
@@ -267,13 +290,7 @@ export default function CalendarView() {
           {
             label: "Add event",
             icon: <span className="text-xl leading-none">+</span>,
-            onClick: () => {
-              runIfUnlocked("addEvents", () => {
-                setSaveError(null);
-                setSelectedEvent(null);
-                setEventModalOpen(true);
-              });
-            },
+            onClick: handleFabAdd,
           },
         ]}
       />

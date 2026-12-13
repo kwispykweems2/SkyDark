@@ -77,11 +77,12 @@ export default function MonthView({
         return (
           <div
             key={d.toISOString()}
-            className="bg-skydark-bg min-w-0 min-h-[100px] p-1 flex flex-col"
+            onClick={() => onDateClick?.(d)}
+            className="bg-skydark-bg min-w-0 min-h-[100px] p-1 flex flex-col cursor-pointer active:bg-gray-100"
           >
+            {/* The whole cell opens the day view; this button stays for keyboard/screen-reader access and its click bubbles to the cell. */}
             <button
               type="button"
-              onClick={() => onDateClick?.(d)}
               aria-label={format(d, "EEEE, MMMM d, yyyy")}
               className={`text-left text-sm w-11 h-11 rounded-full flex items-center justify-center mb-1 ${
                 !isCurrentMonth ? "text-gray-400" : "text-skydark-text"
@@ -116,7 +117,6 @@ export default function MonthView({
                 <button
                   type="button"
                   className="w-full text-left text-xs font-medium text-skydark-text-secondary px-2 py-1.5 rounded-lg hover:bg-gray-100"
-                  onClick={() => onDateClick?.(d)}
                 >
                   +{moreCount} more
                 </button>

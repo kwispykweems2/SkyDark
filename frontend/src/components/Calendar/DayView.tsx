@@ -38,6 +38,8 @@ interface DayViewProps {
   events: CalendarEvent[];
   familyMembers: FamilyMember[];
   onEventClick?: (event: CalendarEvent) => void;
+  /** Called with the start of the tapped 30-minute slot when empty timeline space is tapped. */
+  onEmptySlotClick?: (start: Date) => void;
 }
 
 export interface DayViewRef {
@@ -45,7 +47,7 @@ export interface DayViewRef {
 }
 
 const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
-  { currentDate, events, familyMembers, onEventClick },
+  { currentDate, events, familyMembers, onEventClick, onEmptySlotClick },
   ref
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -114,6 +116,19 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     el.scrollTop = normalizeScrollToMiddleBlock(offset, fullDayHeight);
     lastInitializedDateRef.current = dateKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, isToday, dateKey]);
+
+  // Tap on empty timeline space: map the tap's vertical position (relative to the
+  // block that was tapped, since the day is rendered three times for wrap-around
+  // scrolling) to the start of its 30-minute slot.
+  const handleGridClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onEmptySlotClick) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const minutes = ((e.clientY - rect.top) / pixelsPerHour) * 60;
+    const slot = Math.min(Math.max(Math.floor(minutes / 30) * 30, 0), 23 * 60 + 30);
+    const start = new Date(currentDate);
+    start.setHours(Math.floor(slot / 60), slot % 60, 0, 0);
+    onEmptySlotClick(start);
+  };
 
   // Infinite scroll wrap handler
   const handleScroll = () => {
@@ -217,6 +232,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
               <div
                 className="flex-1 relative border-l border-gray-100 bg-skydark-bg"
                 style={{ minHeight: fullDayHeight }}
+                onClick={handleGridClick}
               >
                 {/* Current time red line (only on today) */}
                 {isToday && (
@@ -232,7 +248,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                 {HOURS.slice(1).map((h) => (
                   <div
                     key={h}
-                    className="absolute left-0 right-0 border-t border-gray-100"
+                    className="absolute left-0 right-0 border-t border-gray-100 pointer-events-none"
                     style={{ top: h * pixelsPerHour }}
                   />
                 ))}
@@ -259,7 +275,10 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                         ...colorStyle,
                         borderLeft: `3px solid ${borderColor}`,
                       }}
-                      onClick={() => onEventClick?.(event)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEventClick?.(event);
+                      }}
                     >
                       <span className="block font-medium truncate text-[11px] leading-tight w-full">
                         {event.title}

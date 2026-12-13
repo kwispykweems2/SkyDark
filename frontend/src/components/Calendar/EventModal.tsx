@@ -17,6 +17,8 @@ interface EventModalProps {
   open: boolean;
   onClose: () => void;
   event?: CalendarEvent | null;
+  /** Start for a new event (end defaults to one hour later). Defaults to now. */
+  initialStart?: Date | null;
   familyMembers: FamilyMember[];
   onSave: (data: Partial<CalendarEvent> & { id?: string }) => void;
   onDelete?: (eventId: string) => void;
@@ -28,6 +30,7 @@ export default function EventModal({
   open,
   onClose,
   event,
+  initialStart,
   familyMembers,
   onSave,
   onDelete,
@@ -71,10 +74,10 @@ export default function EventModal({
       setLocation(event.location || "");
       setSelectedPushTargets(event.sync_push_targets ?? null);
     } else {
-      const now = new Date();
-      const end = new Date(now.getTime() + 60 * 60 * 1000);
+      const start = initialStart ?? new Date();
+      const end = new Date(start.getTime() + 60 * 60 * 1000);
       setTitle("");
-      setStartTime(toDatetimeLocalValue(now.toISOString()));
+      setStartTime(toDatetimeLocalValue(start.toISOString()));
       setEndTime(toDatetimeLocalValue(end.toISOString()));
       setAllDay(false);
       setSelectedProfileIds(familyMembers.map((m) => m.id));
