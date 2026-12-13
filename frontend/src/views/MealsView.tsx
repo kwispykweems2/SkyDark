@@ -8,6 +8,7 @@ import type { DropCell } from "../components/Meals/useMealDrag";
 import { MealPicture } from "../components/Meals/MealIcons";
 import { usePressHighlight } from "../components/Meals/usePressHighlight";
 import PinPrompt from "../components/Common/PinPrompt";
+import ChevronIcon from "../components/Common/ChevronIcon";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import { usePinGate } from "../hooks/usePinGate";
 import { serviceAddMeal, serviceUpdateMeal, serviceDeleteMeal, serviceDeleteMealRecipe, serviceUpdateMealRecipe, serviceAddMealRecipe, fetchMealRecipeUsage } from "../lib/skyDarkApi";
@@ -1046,14 +1047,6 @@ export default function MealsView() {
     {ghost}
     <PinPrompt {...pinPromptProps} />
     </>
-  );
-}
-
-function ChevronIcon({ direction }: { direction: "left" | "right" }) {
-  return (
-    <svg className="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={direction === "left" ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} />
-    </svg>
   );
 }
 
