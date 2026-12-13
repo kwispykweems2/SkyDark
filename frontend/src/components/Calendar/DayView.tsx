@@ -5,7 +5,7 @@ import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import EventBlockText from "./EventBlockText";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
-import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
+import { GRID_TOP_PADDING, getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
@@ -117,7 +117,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     const el = scrollRef.current;
     if (!el || !draftRange) return;
     const span = spanForDay(draftRange, draftRange.start, pixelsPerHour);
-    if (span) scrollSpanIntoView(el, span, pixelsPerHour);
+    if (span) scrollSpanIntoView(el, { ...span, top: span.top + GRID_TOP_PADDING }, pixelsPerHour);
   }, [draftStart, draftEnd, pixelsPerHour, dateKey]);
 
   // Tap on empty timeline space: map the tap's vertical position to the start of its
@@ -194,14 +194,14 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
         className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto hide-scrollbar"
         style={{ scrollbarGutter: "stable" }}
       >
-        <div className="flex" style={{ height: fullDayHeight }}>
-          {/* Time labels column */}
-          <div className="flex flex-col flex-shrink-0 w-14 border-r border-gray-200 pr-2">
+        <div className="flex" style={{ height: fullDayHeight + GRID_TOP_PADDING, paddingTop: GRID_TOP_PADDING }}>
+          {/* Time labels column: each label is centered on its hour line */}
+          <div className="relative flex-shrink-0 w-14 border-r border-gray-200 pr-2">
             {HOURS.map((h) => (
               <div
                 key={h}
-                className="text-xs text-skydark-text-secondary"
-                style={{ height: pixelsPerHour }}
+                className="absolute left-0 text-xs leading-4 whitespace-nowrap -translate-y-1/2 text-skydark-text-secondary"
+                style={{ top: h * pixelsPerHour }}
               >
                 {h === 0
                   ? "12 AM"

@@ -70,3 +70,9 @@ export const WIDE_SCREEN_QUERY = "(min-width: 768px)";
 export function viewForTappedDate(isWideScreen: boolean): "week" | "day" {
   return isWideScreen ? "week" : "day";
 }
+
+/**
+ * Space above the time grid, px. Hour labels are centered on their hour line, so the first label
+ * (and any label at the top edge after scrolling to a whole hour) would otherwise be half cut off.
+ */
+export const GRID_TOP_PADDING = 8;

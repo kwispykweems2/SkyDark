@@ -65,6 +65,18 @@ describe("Day view events", () => {
   });
 });
 
+describe("Day view hour grid", () => {
+  it("draws each hour line at its hour and centers the labels on them", () => {
+    const { container } = render(<DayView currentDate={day} events={[]} familyMembers={[]} />);
+    const grid = container.querySelector(".flex-1.relative") as HTMLElement;
+    const tops = Array.from(grid.querySelectorAll<HTMLElement>(".border-t")).map((line) => line.style.top);
+    expect(tops).toEqual(Array.from({ length: 23 }, (_, i) => `${(i + 1) * 20}px`));
+    const label = screen.getByText("1 PM");
+    expect(label.style.top).toBe("260px");
+    expect(label.className).toContain("-translate-y-1/2");
+  });
+});
+
 describe("Highlight of the event being added", () => {
   const draft = { start: new Date(2026, 11, 14, 10, 30), end: new Date(2026, 11, 14, 11, 30) };
 

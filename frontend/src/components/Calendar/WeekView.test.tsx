@@ -54,3 +54,23 @@ describe("Week view highlight of the event being added", () => {
     expect([marked[2]!.style.top, marked[2]!.style.height]).toEqual(["210px", "20px"]);
   });
 });
+
+describe("Week view hour grid", () => {
+  it("draws each hour line exactly at its hour, in every column", () => {
+    const { container } = render(<WeekView currentDate={monday} events={[]} familyMembers={[]} />);
+    for (const column of columns(container)) {
+      const tops = Array.from(column.querySelectorAll<HTMLElement>(".border-t")).map((line) => line.style.top);
+      // 20px per hour in jsdom: the lines for 1 AM to 11 PM.
+      expect(tops).toEqual(Array.from({ length: 23 }, (_, i) => `${(i + 1) * 20}px`));
+    }
+  });
+
+  it("centers each hour label on its hour line", () => {
+    render(<WeekView currentDate={monday} events={[]} familyMembers={[]} />);
+    for (const [text, top] of [["12 AM", "0px"], ["1 PM", "260px"], ["11 PM", "460px"]]) {
+      const label = screen.getByText(text);
+      expect(label.style.top).toBe(top);
+      expect(label.className).toContain("-translate-y-1/2");
+    }
+  });
+});

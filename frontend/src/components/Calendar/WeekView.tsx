@@ -15,7 +15,7 @@ import DraggableEventCard from "./DraggableEventCard";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import DropTargetCell from "./DropTargetCell";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
-import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
+import { getInitialScrollTopForWindow, GRID_TOP_PADDING, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
@@ -133,7 +133,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
     const el = scrollRef.current;
     if (!el || !draftRange) return;
     const span = spanForDay(draftRange, draftRange.start, pixelsPerHour);
-    if (span) scrollSpanIntoView(el, span, pixelsPerHour);
+    if (span) scrollSpanIntoView(el, { ...span, top: span.top + GRID_TOP_PADDING }, pixelsPerHour);
   }, [draftStart, draftEnd, pixelsPerHour, weekKey]);
 
   // Expose scrollToNow for parent to call (e.g., when "Today" button is clicked)
@@ -234,13 +234,14 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
           className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto hide-scrollbar"
           style={{ scrollbarGutter: "stable" }}
         >
-          <div className="flex" style={{ height: fullDayHeight }}>
-                <div className="flex flex-col flex-shrink-0 w-14 border-r border-gray-200 pr-2">
+          <div className="flex" style={{ height: fullDayHeight + GRID_TOP_PADDING, paddingTop: GRID_TOP_PADDING }}>
+                {/* Each label is centered on its hour line */}
+                <div className="relative flex-shrink-0 w-14 border-r border-gray-200 pr-2">
                   {HOURS.map((h) => (
                     <div
                       key={h}
-                      className="text-xs text-skydark-text-secondary"
-                      style={{ height: pixelsPerHour }}
+                      className="absolute left-0 text-xs leading-4 whitespace-nowrap -translate-y-1/2 text-skydark-text-secondary"
+                      style={{ top: h * pixelsPerHour }}
                     >
                       {h === 0 ? "12 AM" : h < 12 ? `${h} AM` : h === 12 ? "12 PM" : `${h - 12} PM`}
                     </div>
@@ -271,8 +272,8 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                         {HOURS.slice(1).map((h) => (
                           <div
                             key={h}
-                            className="border-t border-gray-200 pointer-events-none"
-                            style={{ height: pixelsPerHour - 1 }}
+                            className="absolute left-0 right-0 border-t border-gray-200 pointer-events-none"
+                            style={{ top: h * pixelsPerHour }}
                           />
                         ))}
                         {HOURS.map((h) => (
