@@ -4,8 +4,8 @@ import { TouchBackend } from "react-dnd-touch-backend";
 import {
   format,
   startOfWeek,
+  startOfDay,
   addDays,
-  parseISO,
   differenceInMinutes,
   isSameDay,
 } from "date-fns";
@@ -15,26 +15,25 @@ import DraggableEventCard from "./DraggableEventCard";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import DropTargetCell from "./DropTargetCell";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
-import { getInitialScrollTopForWindow, GRID_TOP_PADDING, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
+import {
+  eventSegmentForDay,
+  eventTouchesDay,
+  getInitialScrollTopForWindow,
+  GRID_TOP_PADDING,
+  isAllDayEvent,
+  VISIBLE_HOURS,
+  type EventDaySegment,
+} from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
 const MIN_EVENT_HEIGHT = 28;
 
-function getEventPosition(event: CalendarEvent, pixelsPerHour: number, dayHeight: number) {
-  const start = parseISO(event.start_time);
-  const end = event.end_time ? parseISO(event.end_time) : new Date(start.getTime() + 60 * 60 * 1000);
-  const startMinutes = start.getHours() * 60 + start.getMinutes();
-  const durationMinutes = Math.max(
-    differenceInMinutes(end, start),
-    30
-  );
-  const top = (startMinutes / 60) * pixelsPerHour;
+function getEventPosition(segment: EventDaySegment, day: Date, pixelsPerHour: number, dayHeight: number) {
+  const top = (differenceInMinutes(segment.start, startOfDay(day)) / 60) * pixelsPerHour;
+  const durationMinutes = Math.max(differenceInMinutes(segment.end, segment.start), 30);
   // An event running past midnight stops at the bottom of the day.
-  const height = Math.min(
-    Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT),
-    dayHeight - top
-  );
+  const height = Math.min(Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT), dayHeight - top);
   return { top, height };
 }
 
@@ -184,10 +183,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
           <div className="w-14 flex-shrink-0 border-r border-gray-200" aria-hidden />
           <div className="flex-1 grid grid-cols-7 gap-px bg-gray-200 min-w-0">
             {days.map((d) => {
-              const dayEvents = events.filter((e) => {
-                const start = parseISO(e.start_time);
-                return isSameDay(start, d);
-              });
+              const dayEvents = events.filter((e) => eventTouchesDay(e, d));
               const allDayEvents = dayEvents.filter((e) => isAllDayEvent(e));
               const visibleEvents = allDayEvents.slice(0, 2);
               const overflowCount = allDayEvents.length - 2;
@@ -249,10 +245,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                 </div>
                 <div className="flex-1 grid grid-cols-7 gap-px bg-gray-200 min-w-0">
                   {days.map((d) => {
-                    const dayEvents = events.filter((e) => {
-                      const start = parseISO(e.start_time);
-                      return isSameDay(start, d);
-                    });
+                    const dayEvents = events.filter((e) => eventTouchesDay(e, d));
                     const timedEvents = dayEvents.filter((e) => !isAllDayEvent(e));
                     return (
                       <div
@@ -293,7 +286,8 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                           ) : null;
                         })()}
                         {timedEvents.map((event) => {
-                          const { top, height } = getEventPosition(event, pixelsPerHour, fullDayHeight);
+                          const segment = eventSegmentForDay(event, d)!;
+                          const { top, height } = getEventPosition(segment, d, pixelsPerHour, fullDayHeight);
                           return (
                             <DraggableEventCard
                               key={event.id}
@@ -303,6 +297,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                               height={height}
                               onEventClick={onEventClick}
                               onEventMove={onEventMove}
+                              continuedFromPreviousDay={segment.continuesFromPrevious}
                               onDragEnd={() => {
                                 lastDragEndRef.current = Date.now();
                               }}

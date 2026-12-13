@@ -1,4 +1,4 @@
-import { parseISO, isSameDay } from "date-fns";
+import { addDays, parseISO, isSameDay, startOfDay } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 
 /** Treats an event as all-day so it never appears in the time grid (e.g. at 12am). */
@@ -76,3 +76,37 @@ export function viewForTappedDate(isWideScreen: boolean): "week" | "day" {
  * (and any label at the top edge after scrolling to a whole hour) would otherwise be half cut off.
  */
 export const GRID_TOP_PADDING = 8;
+
+/** Whether the event is on `day`: it starts that day, or started earlier and is still going when the day begins. */
+export function eventTouchesDay(event: CalendarEvent, day: Date): boolean {
+  const start = parseISO(event.start_time);
+  const dayStart = startOfDay(day);
+  if (start >= dayStart) return start < addDays(dayStart, 1);
+  // An event without an end belongs to its start day only; one ending exactly at midnight doesn't reach the next day.
+  return event.end_time ? parseISO(event.end_time) > dayStart : false;
+}
+
+/** The part of an event that falls on one day of a time grid. */
+export interface EventDaySegment {
+  start: Date;
+  end: Date;
+  /** The event began on an earlier day. */
+  continuesFromPrevious: boolean;
+  /** The event runs past the end of this day. */
+  continuesToNext: boolean;
+}
+
+/** The part of `event` on `day`, cut at midnight. An event without an end is shown as an hour long. */
+export function eventSegmentForDay(event: CalendarEvent, day: Date): EventDaySegment | null {
+  if (!eventTouchesDay(event, day)) return null;
+  const start = parseISO(event.start_time);
+  const end = event.end_time ? parseISO(event.end_time) : new Date(start.getTime() + 60 * 60 * 1000);
+  const dayStart = startOfDay(day);
+  const dayEnd = addDays(dayStart, 1);
+  return {
+    start: start > dayStart ? start : dayStart,
+    end: end < dayEnd ? end : dayEnd,
+    continuesFromPrevious: start < dayStart,
+    continuesToNext: end > dayEnd,
+  };
+}

@@ -20,6 +20,8 @@ interface EventBlockTextProps {
   familyMembers: FamilyMember[];
   /** Height of the event block in the time grid, px. */
   height: number;
+  /** This block is the part of a multi-day event after its first day: no start time to show. */
+  continuedFromPreviousDay?: boolean;
 }
 
 /**
@@ -28,9 +30,9 @@ interface EventBlockTextProps {
  * The text sticks to the top of the visible area, so it stays readable on tall events
  * that extend past the top of the view.
  */
-export default function EventBlockText({ event, familyMembers, height }: EventBlockTextProps) {
+export default function EventBlockText({ event, familyMembers, height, continuedFromPreviousDay = false }: EventBlockTextProps) {
   const textStyle = getEventTextStyle(normalizeCalendarIds(event.calendar_id), familyMembers);
-  const time = format(parseISO(event.start_time), "h:mm a");
+  const time = continuedFromPreviousDay ? "Continued" : format(parseISO(event.start_time), "h:mm a");
   const rows = rowsThatFit(height);
   const wrapper = "sticky top-1 w-full min-w-0";
 

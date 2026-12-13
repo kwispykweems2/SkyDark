@@ -17,6 +17,8 @@ interface DraggableEventCardProps {
   onEventMove?: (eventId: string, newStart: Date, newEnd: Date) => void;
   /** Called when a drag of this card ends, wherever it was dropped. */
   onDragEnd?: () => void;
+  /** This card is the part of a multi-day event after its first day: it can't be dragged, and shows no start time. */
+  continuedFromPreviousDay?: boolean;
 }
 
 export default function DraggableEventCard({
@@ -27,6 +29,7 @@ export default function DraggableEventCard({
   onEventClick,
   onEventMove,
   onDragEnd,
+  continuedFromPreviousDay = false,
 }: DraggableEventCardProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const profileIds = normalizeCalendarIds(event.calendar_id);
@@ -34,6 +37,8 @@ export default function DraggableEventCard({
 
   const [{ isDragging }, drag] = useDrag({
     type: EVENT_TYPE,
+    // Dragging a later day of a multi-day event would be ambiguous; it moves from its first day.
+    canDrag: !continuedFromPreviousDay,
     item: () => ({
       id: event.id,
       event,
@@ -63,7 +68,7 @@ export default function DraggableEventCard({
       ref={ref}
       type="button"
       data-calendar-event
-      className="event-clip absolute left-0.5 right-0.5 rounded text-left shadow-sm hover:shadow transition-shadow z-10 cursor-grab active:cursor-grabbing min-h-0 min-w-0 flex flex-col items-start justify-start"
+      className={`event-clip absolute left-0.5 right-0.5 rounded text-left shadow-sm hover:shadow transition-shadow z-10 ${continuedFromPreviousDay ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} min-h-0 min-w-0 flex flex-col items-start justify-start`}
       style={{
         top,
         height,
@@ -77,7 +82,7 @@ export default function DraggableEventCard({
         onEventClick?.(event);
       }}
     >
-      <EventBlockText event={event} familyMembers={familyMembers} height={height} />
+      <EventBlockText event={event} familyMembers={familyMembers} height={height} continuedFromPreviousDay={continuedFromPreviousDay} />
     </button>
   );
 }

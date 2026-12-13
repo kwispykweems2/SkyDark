@@ -7,12 +7,12 @@ import {
   addDays,
   isSameMonth,
   isToday,
-  parseISO,
 } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import { rangeCoversDay, type DraftRange } from "./draftRange";
+import { eventTouchesDay } from "./calendarScrollUtils";
 
 const MAX_VISIBLE_EVENTS = 3;
 
@@ -46,19 +46,7 @@ export default function MonthView({
     day = addDays(day, 1);
   }
 
-  const getEventsForDay = (d: Date) => {
-    const dStr = format(d, "yyyy-MM-dd");
-    return events.filter((e) => {
-      const start = parseISO(e.start_time);
-      const startStr = format(start, "yyyy-MM-dd");
-      if (e.end_time) {
-        const end = parseISO(e.end_time);
-        const endStr = format(end, "yyyy-MM-dd");
-        return dStr >= startStr && dStr <= endStr;
-      }
-      return startStr === dStr;
-    });
-  };
+  const getEventsForDay = (d: Date) => events.filter((e) => eventTouchesDay(e, d));
 
   const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 

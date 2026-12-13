@@ -1,24 +1,27 @@
 import { forwardRef, useRef, useEffect, useImperativeHandle, useState } from "react";
-import { format, parseISO, isSameDay, differenceInMinutes } from "date-fns";
+import { format, parseISO, isSameDay, differenceInMinutes, startOfDay } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import EventBlockText from "./EventBlockText";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
-import { GRID_TOP_PADDING, getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
+import {
+  eventSegmentForDay,
+  eventTouchesDay,
+  GRID_TOP_PADDING,
+  getInitialScrollTopForWindow,
+  isAllDayEvent,
+  VISIBLE_HOURS,
+  type EventDaySegment,
+} from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
 const MIN_EVENT_HEIGHT = 28;
 
-function getEventPosition(event: CalendarEvent, pixelsPerHour: number, dayHeight: number) {
-  const start = parseISO(event.start_time);
-  const end = event.end_time
-    ? parseISO(event.end_time)
-    : new Date(start.getTime() + 60 * 60 * 1000);
-  const startMinutes = start.getHours() * 60 + start.getMinutes();
-  const durationMinutes = Math.max(differenceInMinutes(end, start), 30);
-  const top = (startMinutes / 60) * pixelsPerHour;
+function getEventPosition(segment: EventDaySegment, day: Date, pixelsPerHour: number, dayHeight: number) {
+  const top = (differenceInMinutes(segment.start, startOfDay(day)) / 60) * pixelsPerHour;
+  const durationMinutes = Math.max(differenceInMinutes(segment.end, segment.start), 30);
   // An event running past midnight stops at the bottom of the day.
   const height = Math.min(Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT), dayHeight - top);
   return { top, height };
@@ -58,9 +61,8 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
   fullDayHeightRef.current = fullDayHeight;
   const currentTimeTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * pixelsPerHour;
 
-  const dayEventsAll = events.filter((e) =>
-    isSameDay(parseISO(e.start_time), currentDate)
-  );
+  // Includes events that began on an earlier day and are still going.
+  const dayEventsAll = events.filter((e) => eventTouchesDay(e, currentDate));
   const allDayEvents = dayEventsAll.filter((e) => isAllDayEvent(e));
   const timedEvents = dayEventsAll
     .filter((e) => !isAllDayEvent(e))
@@ -251,7 +253,8 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
 
             {/* Events */}
             {timedEvents.map((event) => {
-              const { top, height } = getEventPosition(event, pixelsPerHour, fullDayHeight);
+              const segment = eventSegmentForDay(event, currentDate)!;
+              const { top, height } = getEventPosition(segment, currentDate, pixelsPerHour, fullDayHeight);
               const { style: colorStyle, borderColor } = getEventColorStyle(
                 normalizeCalendarIds(event.calendar_id),
                 familyMembers
@@ -274,7 +277,12 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                     onEventClick?.(event);
                   }}
                 >
-                  <EventBlockText event={event} familyMembers={familyMembers} height={height} />
+                  <EventBlockText
+                    event={event}
+                    familyMembers={familyMembers}
+                    height={height}
+                    continuedFromPreviousDay={segment.continuesFromPrevious}
+                  />
                 </button>
               );
             })}

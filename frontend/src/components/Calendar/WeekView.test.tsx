@@ -74,3 +74,37 @@ describe("Week view hour grid", () => {
     }
   });
 });
+
+describe("Multi-day events in the week view", () => {
+  // Mon Dec 14 10 PM to Wed Dec 16 8 AM.
+  const trip: CalendarEvent = {
+    id: "trip",
+    title: "Trip",
+    start_time: new Date(2026, 11, 14, 22, 0).toISOString(),
+    end_time: new Date(2026, 11, 16, 8, 0).toISOString(),
+  };
+
+  it("appears in each day's column, with its start time only on the first", () => {
+    const { container } = render(<WeekView currentDate={monday} events={[trip]} familyMembers={[]} />);
+    const blocks = columns(container).map((c) => c.querySelector<HTMLElement>("[data-calendar-event]"));
+    // Sun .. Sat: Monday, Tuesday and Wednesday only.
+    expect(blocks.map((b) => b !== null)).toEqual([false, true, true, true, false, false, false]);
+    expect([blocks[1]!.style.top, blocks[1]!.style.height]).toEqual(["440px", "40px"]);
+    expect([blocks[2]!.style.top, blocks[2]!.style.height]).toEqual(["0px", "480px"]);
+    expect([blocks[3]!.style.top, blocks[3]!.style.height]).toEqual(["0px", "160px"]);
+    expect(screen.getAllByText("10:00 PM")).toHaveLength(1);
+    expect(screen.getAllByText("Continued")).toHaveLength(2);
+  });
+
+  it("lists an all-day event under each of its days", () => {
+    const retreat: CalendarEvent = {
+      id: "retreat",
+      title: "Retreat",
+      all_day: true,
+      start_time: new Date(2026, 11, 14).toISOString(),
+      end_time: new Date(2026, 11, 16, 23, 59, 59).toISOString(),
+    };
+    render(<WeekView currentDate={monday} events={[retreat]} familyMembers={[]} />);
+    expect(screen.getAllByText("Retreat")).toHaveLength(3);
+  });
+});

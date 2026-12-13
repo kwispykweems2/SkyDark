@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import DayView from "./DayView";
 import MonthView from "./MonthView";
 import type { CalendarEvent } from "../../types/calendar";
@@ -62,6 +62,77 @@ describe("Day view events", () => {
     expect(screen.getAllByText("12 AM")).toHaveLength(1);
     expect(screen.getAllByText("11 PM")).toHaveLength(1);
     expect(container.querySelectorAll(".flex-1.relative")).toHaveLength(1);
+  });
+});
+
+describe("Multi-day events in the day view", () => {
+  // Mon Dec 14 10 PM to Wed Dec 16 8 AM. 20px per hour in jsdom.
+  const trip: CalendarEvent = {
+    id: "trip",
+    title: "Trip",
+    start_time: new Date(2026, 11, 14, 22, 0).toISOString(),
+    end_time: new Date(2026, 11, 16, 8, 0).toISOString(),
+  };
+  const block = (container: HTMLElement) => container.querySelector("[data-calendar-event]") as HTMLElement | null;
+
+  it("starts at the event's time on its first day and runs to midnight", () => {
+    const { container } = render(<DayView currentDate={new Date(2026, 11, 14)} events={[trip]} familyMembers={[]} />);
+    expect([block(container)!.style.top, block(container)!.style.height]).toEqual(["440px", "40px"]);
+    screen.getByText("10:00 PM");
+  });
+
+  it("fills the whole day in the middle of the event, and says it continues", () => {
+    const { container } = render(<DayView currentDate={new Date(2026, 11, 15)} events={[trip]} familyMembers={[]} />);
+    expect([block(container)!.style.top, block(container)!.style.height]).toEqual(["0px", "480px"]);
+    screen.getByText("Trip");
+    screen.getByText("Continued");
+    expect(screen.queryByText("10:00 PM")).toBeNull();
+  });
+
+  it("ends at the event's end time on its last day", () => {
+    const { container } = render(<DayView currentDate={new Date(2026, 11, 16)} events={[trip]} familyMembers={[]} />);
+    expect([block(container)!.style.top, block(container)!.style.height]).toEqual(["0px", "160px"]);
+  });
+
+  it("is not shown the day before or after", () => {
+    for (const d of [13, 17]) {
+      const { container, unmount } = render(<DayView currentDate={new Date(2026, 11, d)} events={[trip]} familyMembers={[]} />);
+      expect(block(container)).toBeNull();
+      unmount();
+    }
+  });
+
+  it("lists an all-day event on each of its days", () => {
+    const retreat: CalendarEvent = {
+      id: "retreat",
+      title: "Retreat",
+      all_day: true,
+      start_time: new Date(2026, 11, 14).toISOString(),
+      end_time: new Date(2026, 11, 16, 23, 59, 59).toISOString(),
+    };
+    for (const d of [14, 15, 16]) {
+      const { unmount } = render(<DayView currentDate={new Date(2026, 11, d)} events={[retreat]} familyMembers={[]} />);
+      screen.getByText("Retreat");
+      unmount();
+    }
+    render(<DayView currentDate={new Date(2026, 11, 17)} events={[retreat]} familyMembers={[]} />);
+    expect(screen.queryByText("Retreat")).toBeNull();
+  });
+});
+
+describe("Month view multi-day events", () => {
+  it("shows an event on each day it covers, but not the day after it ends at midnight", () => {
+    const trip: CalendarEvent = {
+      id: "trip",
+      title: "Trip",
+      start_time: new Date(2026, 11, 14, 22, 0).toISOString(),
+      end_time: new Date(2026, 11, 16, 0, 0).toISOString(),
+    };
+    render(<MonthView currentDate={day} events={[trip]} familyMembers={[]} />);
+    const cell = (name: string) => screen.getByRole("button", { name }).parentElement as HTMLElement;
+    expect(within(cell("Monday, December 14, 2026")).queryByTitle("Trip")).not.toBeNull();
+    expect(within(cell("Tuesday, December 15, 2026")).queryByTitle("Trip")).not.toBeNull();
+    expect(within(cell("Wednesday, December 16, 2026")).queryByTitle("Trip")).toBeNull();
   });
 });
 
