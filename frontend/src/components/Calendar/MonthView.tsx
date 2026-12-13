@@ -12,6 +12,7 @@ import {
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
+import { rangeCoversDay, type DraftRange } from "./draftRange";
 
 const MAX_VISIBLE_EVENTS = 3;
 
@@ -21,6 +22,8 @@ interface MonthViewProps {
   familyMembers: FamilyMember[];
   onDateClick?: (date: Date) => void;
   onEventClick?: (event: CalendarEvent) => void;
+  /** Time range of the event being added; the days it covers are highlighted. */
+  draftRange?: DraftRange | null;
 }
 
 export default function MonthView({
@@ -29,6 +32,7 @@ export default function MonthView({
   familyMembers,
   onDateClick,
   onEventClick,
+  draftRange,
 }: MonthViewProps) {
   const monthStart = startOfMonth(currentDate);
   const monthEnd = endOfMonth(currentDate);
@@ -78,7 +82,12 @@ export default function MonthView({
           <div
             key={d.toISOString()}
             onClick={() => onDateClick?.(d)}
-            className="bg-skydark-bg min-w-0 min-h-[100px] p-1 flex flex-col cursor-pointer active:bg-gray-100"
+            {...(draftRange && rangeCoversDay(draftRange, d) ? { "data-draft-highlight": true } : {})}
+            className={`min-w-0 min-h-[100px] p-1 flex flex-col cursor-pointer ${
+              draftRange && rangeCoversDay(draftRange, d)
+                ? "bg-skydark-accent/15 ring-2 ring-inset ring-skydark-accent"
+                : "bg-skydark-bg active:bg-gray-100"
+            }`}
           >
             {/* The whole cell opens the day view; this button stays for keyboard/screen-reader access and its click bubbles to the cell. */}
             <button

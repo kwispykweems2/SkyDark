@@ -1,10 +1,11 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import Modal from "../Common/Modal";
 import Toggle from "../Common/Toggle";
 import { DateField, TimeField, parseYmd } from "../Common/DateTimePickers";
+import { draftEventRange, type DraftRange } from "./draftRange";
 import AddProfileModal from "../Settings/AddProfileModal";
 import { useAppContext } from "../../contexts/AppContext";
 import { toDatetimeLocalValue, localDateTimeToISO, roundUpToQuarterHour } from "../../lib/dates";
@@ -20,6 +21,12 @@ interface EventModalProps {
   event?: CalendarEvent | null;
   /** Start for a new event (end defaults to one hour later). Defaults to now. */
   initialStart?: Date | null;
+  /**
+   * Reports the time range a new event's form currently describes, as it changes, so the
+   * calendar can highlight it. Called with null when there is nothing to highlight
+   * (form closed, or an existing event is shown).
+   */
+  onDraftRangeChange?: (range: DraftRange | null) => void;
   familyMembers: FamilyMember[];
   onSave: (data: Partial<CalendarEvent> & { id?: string }) => void;
   onDelete?: (eventId: string) => void;
@@ -32,6 +39,7 @@ export default function EventModal({
   onClose,
   event,
   initialStart,
+  onDraftRangeChange,
   familyMembers,
   onSave,
   onDelete,
@@ -51,6 +59,10 @@ export default function EventModal({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pushCalendars, setPushCalendars] = useState<{ entity_id: string; name: string }[]>([]);
   const [selectedPushTargets, setSelectedPushTargets] = useState<string[] | null>(null);
+  const draftCallback = useRef(onDraftRangeChange);
+  draftCallback.current = onDraftRangeChange;
+  // Set when the form is being re-initialized, while startTime/endTime still hold the previous values.
+  const draftIsStale = useRef(false);
   const { addFamilyMember } = useAppContext();
   const conn = useSkydarkDataContext()?.data?.connection ?? null;
 
@@ -79,9 +91,16 @@ export default function EventModal({
     } else {
       const start = initialStart ?? roundUpToQuarterHour(new Date());
       const end = new Date(start.getTime() + 60 * 60 * 1000);
+      const startValue = toDatetimeLocalValue(start.toISOString());
+      const endValue = toDatetimeLocalValue(end.toISOString());
+      if (open) {
+        // Report the new range now rather than from the state that is about to be replaced.
+        draftCallback.current?.(draftEventRange(startValue, endValue, false));
+        draftIsStale.current = true;
+      }
       setTitle("");
-      setStartTime(toDatetimeLocalValue(start.toISOString()));
-      setEndTime(toDatetimeLocalValue(end.toISOString()));
+      setStartTime(startValue);
+      setEndTime(endValue);
       setAllDay(false);
       setSelectedProfileIds(familyMembers.map((m) => m.id));
       setDescription("");
@@ -89,6 +108,15 @@ export default function EventModal({
       setSelectedPushTargets(null);
     }
   }, [event, open]);
+
+  useEffect(() => {
+    if (draftIsStale.current) {
+      draftIsStale.current = false;
+      return;
+    }
+    draftCallback.current?.(open && !event ? draftEventRange(startTime, endTime, allDay) : null);
+  }, [open, event, startTime, endTime, allDay]);
+  useEffect(() => () => draftCallback.current?.(null), []);
 
   useEffect(() => {
     if (!open || !conn) {

@@ -12,6 +12,7 @@ import {
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import DraggableEventCard from "./DraggableEventCard";
+import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import DropTargetCell from "./DropTargetCell";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
@@ -45,6 +46,8 @@ interface WeekViewProps {
   onEventMove?: (eventId: string, newStart: Date, newEnd: Date) => void;
   /** Called with the start of the tapped 30-minute slot when empty space in a day is tapped. */
   onEmptySlotClick?: (start: Date) => void;
+  /** Time range of the event being added, highlighted in the grid. */
+  draftRange?: DraftRange | null;
 }
 
 export interface WeekViewRef {
@@ -52,7 +55,7 @@ export interface WeekViewRef {
 }
 
 const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
-  { currentDate, events, familyMembers, onEventClick, onEventMove, onEmptySlotClick },
+  { currentDate, events, familyMembers, onEventClick, onEventMove, onEmptySlotClick, draftRange },
   ref
 ) {
   const weekStart = startOfWeek(currentDate);
@@ -122,6 +125,16 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
     el.scrollTop = Math.max(0, offset); // the browser stops it at the bottom; the top is midnight
     lastInitializedWeekRef.current = weekKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, weekContainsToday, weekKey]);
+
+  const draftStart = draftRange?.start.getTime();
+  const draftEnd = draftRange?.end.getTime();
+  // Keep the highlighted time in view when the form moves it (after the week's own scroll reset above).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !draftRange) return;
+    const span = spanForDay(draftRange, draftRange.start, pixelsPerHour);
+    if (span) scrollSpanIntoView(el, span, pixelsPerHour);
+  }, [draftStart, draftEnd, pixelsPerHour, weekKey]);
 
   // Expose scrollToNow for parent to call (e.g., when "Today" button is clicked)
   useImperativeHandle(ref, () => ({
@@ -267,6 +280,17 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                             <span className="opacity-0">.</span>
                           </DropTargetCell>
                         ))}
+                        {draftRange && (() => {
+                          const span = spanForDay(draftRange, d, pixelsPerHour);
+                          return span ? (
+                            <div
+                              data-draft-highlight
+                              aria-hidden
+                              className={DRAFT_HIGHLIGHT_CLASS}
+                              style={{ top: span.top, height: span.height }}
+                            />
+                          ) : null;
+                        })()}
                         {timedEvents.map((event) => {
                           const { top, height } = getEventPosition(event, pixelsPerHour, fullDayHeight);
                           return (

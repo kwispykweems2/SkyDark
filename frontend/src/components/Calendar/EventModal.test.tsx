@@ -73,6 +73,49 @@ describe("Event form", () => {
     expect(new Date(saved.end_time).getMinutes()).toBe(15);
   });
 
+  describe("highlighting the time on the calendar", () => {
+    const hours = (r: { start: Date; end: Date } | null) => r && [r.start.getHours(), r.start.getMinutes(), r.end.getHours(), r.end.getMinutes()];
+    const lastRange = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls[fn.mock.calls.length - 1][0];
+
+    it("reports the new event's range, and follows it as the form changes", () => {
+      const onDraft = vi.fn();
+      render(<EventModal open onClose={() => {}} onSave={() => {}} familyMembers={[]} initialStart={noon} onDraftRangeChange={onDraft} />);
+      expect(hours(lastRange(onDraft))).toEqual([12, 0, 13, 0]);
+      pickTime("Start time", 3, "30", "PM");
+      expect(hours(lastRange(onDraft))).toEqual([15, 30, 16, 30]);
+      pickTime("End time", 5, "00", "PM");
+      expect(hours(lastRange(onDraft))).toEqual([15, 30, 17, 0]);
+    });
+
+    it("reports nothing for an existing event", () => {
+      const onDraft = vi.fn();
+      const existing: CalendarEvent = { id: "e1", title: "Dentist", start_time: noon.toISOString(), end_time: new Date(2026, 10, 1, 13, 0).toISOString() };
+      render(<EventModal open onClose={() => {}} onSave={() => {}} familyMembers={[]} event={existing} onDraftRangeChange={onDraft} />);
+      expect(lastRange(onDraft)).toBeNull();
+    });
+
+    it("never reports the previous form's range when the dialog is reopened", () => {
+      const onDraft = vi.fn();
+      const props = { onClose: () => {}, onSave: () => {}, familyMembers: [], onDraftRangeChange: onDraft };
+      const { rerender } = render(<EventModal open initialStart={noon} {...props} />);
+      rerender(<EventModal open={false} initialStart={noon} {...props} />);
+      const before = onDraft.mock.calls.length;
+      rerender(<EventModal open initialStart={new Date(2026, 10, 5, 15, 0)} {...props} />);
+      const reopened = onDraft.mock.calls.slice(before).map((c) => c[0]);
+      expect(reopened.length).toBeGreaterThan(0);
+      for (const range of reopened) expect(hours(range)).toEqual([15, 0, 16, 0]);
+    });
+
+    it("clears the highlight when the form closes", () => {
+      const onDraft = vi.fn();
+      const props = { onClose: () => {}, onSave: () => {}, familyMembers: [], initialStart: noon, onDraftRangeChange: onDraft };
+      const { rerender } = render(<EventModal open {...props} />);
+      expect(lastRange(onDraft)).not.toBeNull();
+      rerender(<EventModal open={false} {...props} />);
+      expect(lastRange(onDraft)).toBeNull();
+    });
+  });
+
   describe("deleting", () => {
     const event: CalendarEvent = {
       id: "e1",

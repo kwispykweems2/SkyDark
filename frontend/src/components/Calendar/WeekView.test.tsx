@@ -44,3 +44,13 @@ describe("Week view tap to add", () => {
     expect(onEmptySlotClick).not.toHaveBeenCalled();
   });
 });
+
+describe("Week view highlight of the event being added", () => {
+  it("marks the time in the right day's column only", () => {
+    const draft = { start: new Date(2026, 11, 15, 10, 30), end: new Date(2026, 11, 15, 11, 30) };
+    const { container } = render(<WeekView currentDate={monday} events={[]} familyMembers={[]} draftRange={draft} />);
+    const marked = columns(container).map((c) => c.querySelector<HTMLElement>("[data-draft-highlight]"));
+    expect(marked.map((m) => m !== null)).toEqual([false, false, true, false, false, false, false]);
+    expect([marked[2]!.style.top, marked[2]!.style.height]).toEqual(["210px", "20px"]);
+  });
+});

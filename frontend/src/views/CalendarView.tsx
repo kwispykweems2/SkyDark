@@ -1,5 +1,5 @@
-import { useState, useRef, useEffect } from "react";
-import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, isSameDay } from "date-fns";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, isSameDay, isSameMonth, isSameWeek } from "date-fns";
 import MonthView from "../components/Calendar/MonthView";
 import WeekView, { type WeekViewRef } from "../components/Calendar/WeekView";
 import DayView, { type DayViewRef } from "../components/Calendar/DayView";
@@ -12,6 +12,7 @@ import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import PinPrompt from "../components/Common/PinPrompt";
 import ChevronIcon from "../components/Common/ChevronIcon";
 import { viewForTappedDate, WIDE_SCREEN_QUERY } from "../components/Calendar/calendarScrollUtils";
+import type { DraftRange } from "../components/Calendar/draftRange";
 import FloatingActionButton from "../components/Common/FloatingActionButton";
 import { usePinGate } from "../hooks/usePinGate";
 import { serviceAddEvent, serviceUpdateEvent, serviceDeleteEvent } from "../lib/skyDarkApi";
@@ -29,6 +30,7 @@ export default function CalendarView() {
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [newEventStart, setNewEventStart] = useState<Date | null>(null);
+  const [draftRange, setDraftRange] = useState<DraftRange | null>(null);
   const [tasksProgress, setTasksProgress] = useState(true);
   const [eventsSelectAll, setEventsSelectAll] = useState(true);
   const [memberVisibility, setMemberVisibility] = useState<Record<string, boolean>>({});
@@ -126,6 +128,23 @@ export default function CalendarView() {
     }
   };
 
+  // The calendar follows the start of the event being added, so its highlight is always on screen.
+  // It only moves when the date is outside what the current view shows.
+  const handleDraftRangeChange = useCallback(
+    (range: DraftRange | null) => {
+      setDraftRange(range);
+      if (!range) return;
+      const shown = (current: Date) =>
+        viewMode === "month"
+          ? isSameMonth(current, range.start)
+          : viewMode === "day"
+            ? isSameDay(current, range.start)
+            : isSameWeek(current, range.start);
+      setCurrentDate((current) => (shown(current) ? current : range.start));
+    },
+    [viewMode]
+  );
+
   const goPrev = () => {
     if (viewMode === "month") setCurrentDate((d) => subMonths(d, 1));
     else if ((viewMode === "week" || viewMode === "agenda")) setCurrentDate((d) => subWeeks(d, 1));
@@ -203,6 +222,7 @@ export default function CalendarView() {
       )}
       {viewMode === "month" && (
         <MonthView
+          draftRange={draftRange}
           currentDate={currentDate}
           events={filteredEvents}
           familyMembers={familyMembers}
@@ -221,6 +241,7 @@ export default function CalendarView() {
         <div className="flex-1 min-h-0 overflow-x-auto"><div className="min-w-[700px] h-full flex flex-col">
         <WeekView
           ref={weekViewRef}
+          draftRange={draftRange}
           currentDate={currentDate}
           events={filteredEvents}
           familyMembers={familyMembers}
@@ -237,6 +258,7 @@ export default function CalendarView() {
       {viewMode === "day" && (
         <DayView
           ref={dayViewRef}
+          draftRange={draftRange}
           currentDate={currentDate}
           events={filteredEvents}
           familyMembers={familyMembers}
@@ -257,6 +279,7 @@ export default function CalendarView() {
         }}
         event={selectedEvent}
         initialStart={newEventStart}
+        onDraftRangeChange={handleDraftRangeChange}
         familyMembers={familyMembers}
         onSave={handleSaveEvent}
         saving={saving}

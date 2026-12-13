@@ -4,6 +4,7 @@ import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import EventBlockText from "./EventBlockText";
+import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -30,6 +31,8 @@ interface DayViewProps {
   onEventClick?: (event: CalendarEvent) => void;
   /** Called with the start of the tapped 30-minute slot when empty timeline space is tapped. */
   onEmptySlotClick?: (start: Date) => void;
+  /** Time range of the event being added, highlighted in the grid. */
+  draftRange?: DraftRange | null;
 }
 
 export interface DayViewRef {
@@ -37,7 +40,7 @@ export interface DayViewRef {
 }
 
 const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
-  { currentDate, events, familyMembers, onEventClick, onEmptySlotClick },
+  { currentDate, events, familyMembers, onEventClick, onEmptySlotClick, draftRange },
   ref
 ) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -105,6 +108,17 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     el.scrollTop = Math.max(0, offset); // the browser stops it at the bottom; the top is midnight
     lastInitializedDateRef.current = dateKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, isToday, dateKey]);
+
+  const draftSpan = draftRange ? spanForDay(draftRange, currentDate, pixelsPerHour) : null;
+  const draftStart = draftRange?.start.getTime();
+  const draftEnd = draftRange?.end.getTime();
+  // Keep the highlighted time in view when the form moves it.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !draftRange) return;
+    const span = spanForDay(draftRange, draftRange.start, pixelsPerHour);
+    if (span) scrollSpanIntoView(el, span, pixelsPerHour);
+  }, [draftStart, draftEnd, pixelsPerHour, dateKey]);
 
   // Tap on empty timeline space: map the tap's vertical position to the start of its
   // 30-minute slot.
@@ -224,6 +238,16 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                 style={{ top: h * pixelsPerHour }}
               />
             ))}
+
+            {/* Time of the event being added */}
+            {draftSpan && (
+              <div
+                data-draft-highlight
+                aria-hidden
+                className={DRAFT_HIGHLIGHT_CLASS}
+                style={{ top: draftSpan.top, height: draftSpan.height }}
+              />
+            )}
 
             {/* Events */}
             {timedEvents.map((event) => {

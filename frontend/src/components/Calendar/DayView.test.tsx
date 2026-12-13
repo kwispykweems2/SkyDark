@@ -65,6 +65,32 @@ describe("Day view events", () => {
   });
 });
 
+describe("Highlight of the event being added", () => {
+  const draft = { start: new Date(2026, 11, 14, 10, 30), end: new Date(2026, 11, 14, 11, 30) };
+
+  it("marks the time in the day view", () => {
+    const { container } = render(<DayView currentDate={day} events={[]} familyMembers={[]} draftRange={draft} />);
+    const mark = container.querySelector("[data-draft-highlight]") as HTMLElement;
+    // 20px per hour in jsdom: 10:30 is 210px down and one hour is 20px tall.
+    expect([mark.style.top, mark.style.height]).toEqual(["210px", "20px"]);
+  });
+
+  it("does not mark a different day", () => {
+    const other = new Date(2026, 11, 20);
+    const { container } = render(<DayView currentDate={other} events={[]} familyMembers={[]} draftRange={draft} />);
+    expect(container.querySelector("[data-draft-highlight]")).toBeNull();
+  });
+
+  it("marks every day cell the range covers in the month view", () => {
+    const range = { start: new Date(2026, 11, 14, 10, 0), end: new Date(2026, 11, 15, 12, 0) };
+    render(<MonthView currentDate={day} events={[]} familyMembers={[]} draftRange={range} />);
+    const cell = (name: string) => screen.getByRole("button", { name }).parentElement as HTMLElement;
+    expect(cell("Monday, December 14, 2026").hasAttribute("data-draft-highlight")).toBe(true);
+    expect(cell("Tuesday, December 15, 2026").hasAttribute("data-draft-highlight")).toBe(true);
+    expect(cell("Wednesday, December 16, 2026").hasAttribute("data-draft-highlight")).toBe(false);
+  });
+});
+
 describe("Month view tap", () => {
   it("opens the day view when anywhere in a day cell is tapped", () => {
     const onDateClick = vi.fn();
