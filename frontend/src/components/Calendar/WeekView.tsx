@@ -13,29 +13,14 @@ import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import DraggableEventCard from "./DraggableEventCard";
 import DropTargetCell from "./DropTargetCell";
-import { getEventColorStyle, normalizeCalendarIds } from "./EventColorPattern";
+import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
 const MIN_EVENT_HEIGHT = 28;
-const DAY_BLOCKS = 3;
 
-// Helper to normalize scroll position to middle block range [fullDayHeight, 2*fullDayHeight)
-function normalizeScrollToMiddleBlock(offset: number, dayHeight: number): number {
-  let scroll = dayHeight + offset;
-  // Handle negative offsets (early morning times wanting to show previous day's late hours)
-  while (scroll < dayHeight) {
-    scroll += dayHeight;
-  }
-  // Handle offsets that push past the middle block
-  while (scroll >= 2 * dayHeight) {
-    scroll -= dayHeight;
-  }
-  return scroll;
-}
-
-function getEventPosition(event: CalendarEvent, pixelsPerHour: number) {
+function getEventPosition(event: CalendarEvent, pixelsPerHour: number, dayHeight: number) {
   const start = parseISO(event.start_time);
   const end = event.end_time ? parseISO(event.end_time) : new Date(start.getTime() + 60 * 60 * 1000);
   const startMinutes = start.getHours() * 60 + start.getMinutes();
@@ -44,9 +29,10 @@ function getEventPosition(event: CalendarEvent, pixelsPerHour: number) {
     30
   );
   const top = (startMinutes / 60) * pixelsPerHour;
-  const height = Math.max(
-    (durationMinutes / 60) * pixelsPerHour,
-    MIN_EVENT_HEIGHT
+  // An event running past midnight stops at the bottom of the day.
+  const height = Math.min(
+    Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT),
+    dayHeight - top
   );
   return { top, height };
 }
@@ -81,7 +67,6 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
     timeStripHeight > 0 ? Math.max(timeStripHeight / VISIBLE_HOURS, 1) : DEFAULT_VIEWPORT_PX / VISIBLE_HOURS;
   const fullDayHeight = HOURS.length * pixelsPerHour;
   fullDayHeightRef.current = fullDayHeight;
-  const totalContentHeight = DAY_BLOCKS * fullDayHeight;
   const currentTimeTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * pixelsPerHour;
 
   useEffect(() => {
@@ -117,26 +102,10 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
           d.setHours(13, 0, 0, 0); // centers a 7 AM–7 PM window
           return d;
         })();
-    // Start in the middle block so we can scroll up or down seamlessly
     const offset = getInitialScrollTopForWindow(referenceDate, pixelsPerHour);
-    el.scrollTop = normalizeScrollToMiddleBlock(offset, fullDayHeight);
+    el.scrollTop = Math.max(0, offset); // the browser stops it at the bottom; the top is midnight
     lastInitializedWeekRef.current = weekKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, weekContainsToday, weekKey]);
-
-  // Wrap scroll when leaving middle block for seamless infinite scroll
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const dayHeight = fullDayHeightRef.current;
-    if (dayHeight <= 0) return;
-
-    const scrollTop = el.scrollTop;
-    if (scrollTop < dayHeight) {
-      el.scrollTop = scrollTop + dayHeight;
-    } else if (scrollTop >= 2 * dayHeight) {
-      el.scrollTop = scrollTop - dayHeight;
-    }
-  };
 
   // Expose scrollToNow for parent to call (e.g., when "Today" button is clicked)
   useImperativeHandle(ref, () => ({
@@ -147,7 +116,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
       const nowDate = new Date();
       const pph = dayHeight / 24;
       const offset = getInitialScrollTopForWindow(nowDate, pph);
-      el.scrollTop = normalizeScrollToMiddleBlock(offset, dayHeight);
+      el.scrollTop = Math.max(0, offset);
     },
   }), []);
 
@@ -208,9 +177,11 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                         key={event.id}
                         type="button"
                         onClick={() => onEventClick?.(event)}
-                        className="text-left text-[10px] leading-tight px-1.5 py-0.5 rounded font-medium truncate w-full min-h-0 min-w-0 justify-start"
+                        data-calendar-event
+                        className="text-left text-xs leading-tight px-1.5 py-1 rounded font-medium truncate w-full min-h-0 min-w-0 justify-start"
                         style={{
                           ...colorStyle,
+                          color: getEventTextStyle(normalizeCalendarIds(event.calendar_id), familyMembers).color,
                           borderLeft: `3px solid ${borderColor}`,
                         }}
                       >
@@ -219,7 +190,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                     );
                   })}
                   {overflowCount > 0 && (
-                    <span className="text-[10px] text-skydark-text-secondary px-1.5">
+                    <span className="text-xs text-skydark-text-secondary px-1.5">
                       +{overflowCount} more
                     </span>
                   )}
@@ -228,19 +199,13 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
             })}
           </div>
         </div>
-        {/* Row 3: single scroll container — 12h viewport, 3x24h content for seamless wrap */}
+        {/* Row 3: scroll container — 12h viewport onto one 24h day (midnight to midnight) */}
         <div
           ref={scrollRef}
           className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto hide-scrollbar"
           style={{ scrollbarGutter: "stable" }}
-          onScroll={handleScroll}
         >
-          <div
-            className="flex flex-col"
-            style={{ height: totalContentHeight }}
-          >
-            {Array.from({ length: DAY_BLOCKS }, (_, blockIndex) => (
-              <div key={blockIndex} className="flex" style={{ height: fullDayHeight }}>
+          <div className="flex" style={{ height: fullDayHeight }}>
                 <div className="flex flex-col flex-shrink-0 w-14 border-r border-gray-200 pr-2">
                   {HOURS.map((h) => (
                     <div
@@ -281,15 +246,15 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                           />
                         ))}
                         {HOURS.map((h) => (
-                          <DropTargetCell key={`${blockIndex}-${h}`} date={d} hour={h} pixelsPerHour={pixelsPerHour}>
+                          <DropTargetCell key={h} date={d} hour={h} pixelsPerHour={pixelsPerHour}>
                             <span className="opacity-0">.</span>
                           </DropTargetCell>
                         ))}
                         {timedEvents.map((event) => {
-                          const { top, height } = getEventPosition(event, pixelsPerHour);
+                          const { top, height } = getEventPosition(event, pixelsPerHour, fullDayHeight);
                           return (
                             <DraggableEventCard
-                              key={`${blockIndex}-${event.id}`}
+                              key={event.id}
                               event={event}
                               familyMembers={familyMembers}
                               top={top}
@@ -303,8 +268,6 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                     );
                   })}
                 </div>
-              </div>
-            ))}
           </div>
         </div>
       </div>

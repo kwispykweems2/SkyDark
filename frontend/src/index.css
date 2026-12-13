@@ -83,6 +83,11 @@ a:focus-visible,
   }
 }
 
+/* Event blocks in the Day/Week grids: `clip` (unlike `hidden`) doesn't make the block a scroll
+   container, so the text inside can stick to the top of the visible area on tall events. */
+.event-clip { overflow: hidden; }
+@supports (overflow: clip) { .event-clip { overflow: clip; } }
+
 /* Preserve normal scrolling and pinch zoom while making controls easy to tap. */
 html { -webkit-text-size-adjust: 100%; }
 button, a, input, select, textarea { touch-action: manipulation; }

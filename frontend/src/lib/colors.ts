@@ -5,8 +5,8 @@
  * so text color is picked from the background's luminance (WCAG formula).
  */
 
-const DARK_TEXT = "#2B3A4A";
-const LIGHT_TEXT = "#FFFFFF";
+export const DARK_TEXT = "#2B3A4A";
+export const LIGHT_TEXT = "#FFFFFF";
 
 function parseHex(color: string): [number, number, number] | null {
   const hex = color.trim().replace(/^#/, "");

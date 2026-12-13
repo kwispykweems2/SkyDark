@@ -2,8 +2,9 @@ import { useRef } from "react";
 import { useDrag } from "react-dnd";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
-import { format, parseISO } from "date-fns";
+import { parseISO } from "date-fns";
 import { getEventColorStyle, normalizeCalendarIds } from "./EventColorPattern";
+import EventBlockText from "./EventBlockText";
 
 export const EVENT_TYPE = "calendar-event";
 
@@ -57,24 +58,19 @@ export default function DraggableEventCard({
     <button
       ref={ref}
       type="button"
-      className="absolute left-0.5 right-0.5 rounded overflow-hidden text-left shadow-sm hover:shadow transition-shadow z-10 cursor-grab active:cursor-grabbing min-h-0 min-w-0 justify-start items-start"
+      data-calendar-event
+      className="event-clip absolute left-0.5 right-0.5 rounded text-left shadow-sm hover:shadow transition-shadow z-10 cursor-grab active:cursor-grabbing min-h-0 min-w-0 flex flex-col items-start justify-start"
       style={{
         top,
         height,
         ...colorStyle,
         borderLeft: `3px solid ${borderColor}`,
-        padding: "2px 4px",
+        padding: "3px 6px",
         opacity: isDragging ? 0.5 : 1,
-        lineHeight: 1.2,
       }}
       onClick={() => onEventClick?.(event)}
     >
-      <span className="block truncate font-medium text-[11px] leading-tight">{event.title}</span>
-      {!event.all_day && event.end_time && (
-        <span className="text-[9px] text-skydark-text-secondary block truncate leading-tight">
-          {format(parseISO(event.start_time), "h:mm a")} - {format(parseISO(event.end_time), "h:mm a")}
-        </span>
-      )}
+      <EventBlockText event={event} familyMembers={familyMembers} height={height} />
     </button>
   );
 }

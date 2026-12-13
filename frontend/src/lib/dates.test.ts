@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { defaultLoadRange, eventRangeForDate, localDateTimeToISO, toDatetimeLocalValue } from "./dates";
+import { defaultLoadRange, eventRangeForDate, localDateTimeToISO, roundUpToQuarterHour, toDatetimeLocalValue } from "./dates";
 import { isCompletedToday, scheduleFromTask, todayStr } from "./taskSchedule";
 
 describe("dates", () => {
@@ -20,6 +20,19 @@ describe("dates", () => {
     const { start, end } = defaultLoadRange(45, 90);
     expect(new Date(start).getTime()).toBeLessThan(Date.now());
     expect(new Date(end).getTime()).toBeGreaterThan(Date.now());
+  });
+});
+
+describe("roundUpToQuarterHour", () => {
+  const at = (h: number, m: number, s = 0) => new Date(2026, 11, 13, h, m, s);
+  it("rounds up to the next 15-minute mark", () => {
+    expect(roundUpToQuarterHour(at(18, 7)).getTime()).toBe(at(18, 15).getTime());
+    expect(roundUpToQuarterHour(at(18, 46)).getTime()).toBe(at(19, 0).getTime());
+    expect(roundUpToQuarterHour(at(23, 50)).getTime()).toBe(at(24, 0).getTime());
+  });
+  it("keeps a time already on a mark, and clears seconds", () => {
+    expect(roundUpToQuarterHour(at(18, 15)).getTime()).toBe(at(18, 15).getTime());
+    expect(roundUpToQuarterHour(at(18, 15, 30)).getTime()).toBe(at(18, 30).getTime());
   });
 });
 

@@ -1,4 +1,5 @@
 import type { FamilyMember } from "../../types/calendar";
+import { DARK_TEXT, readableTextColor } from "../../lib/colors";
 
 const DEFAULT_EVENT_COLOR = "#C8E6F5";
 const DEFAULT_BORDER_COLOR = "#3B9BBF";
@@ -86,6 +87,25 @@ export function getEventColorStyle(
       backgroundColor: colors[0],
     },
     borderColor: colors[0],
+  };
+}
+
+/**
+ * Text style that stays readable on the event's background: white on dark colors,
+ * dark on light ones. When striped colors (several assignees) disagree, no single
+ * text color reads on all of them, so the text sits on a light chip instead.
+ */
+export function getEventTextStyle(
+  profileIds: string[],
+  familyMembers: FamilyMember[]
+): React.CSSProperties {
+  const picks = getEventProfileColors(profileIds, familyMembers).map(readableTextColor);
+  if (picks.every((c) => c === picks[0])) return { color: picks[0] };
+  return {
+    color: DARK_TEXT,
+    backgroundColor: "rgba(255, 255, 255, 0.85)",
+    borderRadius: 4,
+    padding: "0 4px",
   };
 }
 

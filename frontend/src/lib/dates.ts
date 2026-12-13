@@ -26,3 +26,10 @@ export function defaultLoadRange(pastDays = 45, futureDays = 90): { start: strin
   const end = new Date(now + futureDays * 24 * 60 * 60 * 1000);
   return { start: start.toISOString(), end: end.toISOString() };
 }
+
+const QUARTER_HOUR_MS = 15 * 60 * 1000;
+
+/** Next 15-minute mark at or after `date` (a time already on a mark is kept); seconds are cleared. */
+export function roundUpToQuarterHour(date: Date): Date {
+  return new Date(Math.ceil(date.getTime() / QUARTER_HOUR_MS) * QUARTER_HOUR_MS);
+}

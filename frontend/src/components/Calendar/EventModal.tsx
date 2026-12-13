@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
-import { format, parseISO } from "date-fns";
+import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import Modal from "../Common/Modal";
 import Toggle from "../Common/Toggle";
+import { DateField, TimeField, parseYmd } from "../Common/DateTimePickers";
 import AddProfileModal from "../Settings/AddProfileModal";
 import { useAppContext } from "../../contexts/AppContext";
-import { toDatetimeLocalValue, localDateTimeToISO } from "../../lib/dates";
+import { toDatetimeLocalValue, localDateTimeToISO, roundUpToQuarterHour } from "../../lib/dates";
 import { fetchSyncStatus, type CalendarSyncLink } from "../../lib/skyDarkApi";
 import { useSkydarkDataContext } from "../../contexts/SkydarkDataContext";
 import { avatarStyle } from "../../lib/colors";
@@ -47,6 +48,7 @@ export default function EventModal({
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
   const [addProfileModalOpen, setAddProfileModalOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [pushCalendars, setPushCalendars] = useState<{ entity_id: string; name: string }[]>([]);
   const [selectedPushTargets, setSelectedPushTargets] = useState<string[] | null>(null);
   const { addFamilyMember } = useAppContext();
@@ -54,6 +56,7 @@ export default function EventModal({
 
   useEffect(() => {
     setValidationError(null);
+    setConfirmDelete(false);
     if (open && event) setMode("view");
     else if (open && !event) setMode("create");
   }, [open, event]);
@@ -74,7 +77,7 @@ export default function EventModal({
       setLocation(event.location || "");
       setSelectedPushTargets(event.sync_push_targets ?? null);
     } else {
-      const start = initialStart ?? new Date();
+      const start = initialStart ?? roundUpToQuarterHour(new Date());
       const end = new Date(start.getTime() + 60 * 60 * 1000);
       setTitle("");
       setStartTime(toDatetimeLocalValue(start.toISOString()));
@@ -142,6 +145,27 @@ export default function EventModal({
       ? current.filter((id) => id !== entityId)
       : [...current, entityId];
     setSelectedPushTargets(next);
+  };
+
+  const fromDate = (d: Date) => toDatetimeLocalValue(d.toISOString());
+
+  // Moving the start moves the end by the same amount, so the duration is kept.
+  const changeStart = (nextStart: string) => {
+    const delta = new Date(nextStart).getTime() - new Date(startTime).getTime();
+    const end = endTime ? new Date(endTime).getTime() + delta : NaN;
+    if (Number.isFinite(end)) setEndTime(fromDate(new Date(end)));
+    setStartTime(nextStart);
+  };
+  const clockOf = (value: string, fallback: string) => value.slice(11, 16) || fallback.slice(11, 16) || "09:00";
+
+  // All-day events: moving the first day moves the last day with it.
+  const changeAllDayStart = (day: string) => {
+    const first = parseYmd(startTime);
+    const last = parseYmd(endTime || startTime);
+    const span = first && last ? Math.max(0, differenceInCalendarDays(last, first)) : 0;
+    const next = parseYmd(day);
+    setStartTime(`${day}T00:00:00`);
+    setEndTime(`${next ? format(addDays(next, span), "yyyy-MM-dd") : day}T23:59:59`);
   };
 
   const toggleProfile = (id: string) => {
@@ -259,45 +283,58 @@ export default function EventModal({
           </div>
 
           {allDay ? (
-            <div>
-              <label className="block text-sm font-medium text-skydark-text mb-1">Date</label>
-              <input
-                type="date"
-                value={startTime.slice(0, 10)}
-                onChange={(e) => {
-                  const d = e.target.value;
-                  setStartTime(d ? `${d}T00:00:00` : startTime);
-                  setEndTime(d + "T23:59:59");
-                }}
-                className="input-skydark"
-                aria-label="Event date"
-                required
-              />
-              <label className="block text-sm font-medium mt-3 mb-1">Last day</label>
-              <input type="date" aria-label="Event last day" required min={startTime.slice(0,10)} value={(endTime || startTime).slice(0,10)} onChange={e => setEndTime(e.target.value + "T23:59:59")} className="input-skydark" />
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-medium text-skydark-text mb-1">Date</p>
+                <DateField label="Event date" value={startTime.slice(0, 10)} onChange={changeAllDayStart} className="w-full" />
+              </div>
+              <div>
+                <p className="text-sm font-medium text-skydark-text mb-1">Last day</p>
+                <DateField
+                  label="Event last day"
+                  value={(endTime || startTime).slice(0, 10)}
+                  min={startTime.slice(0, 10)}
+                  onChange={(d) => setEndTime(`${d}T23:59:59`)}
+                  className="w-full"
+                />
+              </div>
             </div>
           ) : (
             <>
               <div>
-                <label className="block text-sm font-medium text-skydark-text mb-1">Starts</label>
-                <input
-                  type="datetime-local"
-                  required
-                  aria-label="Event starts"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="input-skydark"
-                />
+                <p className="text-sm font-medium text-skydark-text mb-1">Starts</p>
+                <div className="flex gap-2">
+                  <DateField
+                    label="Start date"
+                    value={startTime.slice(0, 10)}
+                    onChange={(d) => changeStart(`${d}T${clockOf(startTime, "")}`)}
+                    className="flex-1 min-w-0"
+                  />
+                  <TimeField
+                    label="Start time"
+                    value={startTime.slice(11, 16)}
+                    onChange={(t) => changeStart(`${startTime.slice(0, 10)}T${t}`)}
+                    className="w-36 shrink-0"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-skydark-text mb-1">Ends</label>
-                <input
-                  type="datetime-local"
-                  aria-label="Event ends"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="input-skydark"
-                />
+                <p className="text-sm font-medium text-skydark-text mb-1">Ends</p>
+                <div className="flex gap-2">
+                  <DateField
+                    label="End date"
+                    value={endTime.slice(0, 10)}
+                    min={startTime.slice(0, 10)}
+                    onChange={(d) => setEndTime(`${d}T${clockOf(endTime, startTime)}`)}
+                    className="flex-1 min-w-0"
+                  />
+                  <TimeField
+                    label="End time"
+                    value={endTime.slice(11, 16)}
+                    onChange={(t) => setEndTime(`${(endTime || startTime).slice(0, 10)}T${t}`)}
+                    className="w-36 shrink-0"
+                  />
+                </div>
               </div>
             </>
           )}
@@ -389,9 +426,7 @@ export default function EventModal({
           {event && onDelete && (
             <button
               type="button"
-              onClick={() => {
-                if (window.confirm("Delete this event? This also deletes linked exports when supported.")) onDelete(event.id);
-              }}
+              onClick={() => setConfirmDelete(true)}
               disabled={saving}
               className="btn-danger-outline w-full"
             >
@@ -414,6 +449,36 @@ export default function EventModal({
       onClose={() => setAddProfileModalOpen(false)}
       onAdd={handleAddProfile}
     />
+    <Modal
+      open={confirmDelete && !!event}
+      onClose={() => setConfirmDelete(false)}
+      title="Delete event?"
+      variant="center"
+      layer="top"
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-skydark-text-secondary">
+          {event ? `“${event.title}” will be removed from the calendar, and from linked calendars where supported. ` : ""}
+          This can't be undone.
+        </p>
+        <div className="flex gap-3 justify-end">
+          <button type="button" onClick={() => setConfirmDelete(false)} className="btn-secondary">
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => {
+              setConfirmDelete(false);
+              if (event) onDelete?.(event.id);
+            }}
+            className="btn-danger"
+          >
+            Delete
+          </button>
+        </div>
+      </div>
+    </Modal>
     </>
   );
 }

@@ -2,26 +2,15 @@ import { forwardRef, useRef, useEffect, useImperativeHandle, useState } from "re
 import { format, parseISO, isSameDay, differenceInMinutes } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
-import { getEventColorStyle, normalizeCalendarIds } from "./EventColorPattern";
+import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
+import EventBlockText from "./EventBlockText";
 import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
 const MIN_EVENT_HEIGHT = 28;
-const DAY_BLOCKS = 3;
 
-function normalizeScrollToMiddleBlock(offset: number, dayHeight: number): number {
-  let scroll = dayHeight + offset;
-  while (scroll < dayHeight) {
-    scroll += dayHeight;
-  }
-  while (scroll >= 2 * dayHeight) {
-    scroll -= dayHeight;
-  }
-  return scroll;
-}
-
-function getEventPosition(event: CalendarEvent, pixelsPerHour: number) {
+function getEventPosition(event: CalendarEvent, pixelsPerHour: number, dayHeight: number) {
   const start = parseISO(event.start_time);
   const end = event.end_time
     ? parseISO(event.end_time)
@@ -29,8 +18,9 @@ function getEventPosition(event: CalendarEvent, pixelsPerHour: number) {
   const startMinutes = start.getHours() * 60 + start.getMinutes();
   const durationMinutes = Math.max(differenceInMinutes(end, start), 30);
   const top = (startMinutes / 60) * pixelsPerHour;
-  const height = Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT);
-  return { top, height, start, end };
+  // An event running past midnight stops at the bottom of the day.
+  const height = Math.min(Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT), dayHeight - top);
+  return { top, height };
 }
 
 interface DayViewProps {
@@ -63,7 +53,6 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     timeStripHeight > 0 ? Math.max(timeStripHeight / VISIBLE_HOURS, 1) : DEFAULT_VIEWPORT_PX / VISIBLE_HOURS;
   const fullDayHeight = HOURS.length * pixelsPerHour;
   fullDayHeightRef.current = fullDayHeight;
-  const totalContentHeight = DAY_BLOCKS * fullDayHeight;
   const currentTimeTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * pixelsPerHour;
 
   const dayEventsAll = events.filter((e) =>
@@ -113,13 +102,12 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
           return d;
         })();
     const offset = getInitialScrollTopForWindow(referenceDate, pixelsPerHour);
-    el.scrollTop = normalizeScrollToMiddleBlock(offset, fullDayHeight);
+    el.scrollTop = Math.max(0, offset); // the browser stops it at the bottom; the top is midnight
     lastInitializedDateRef.current = dateKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, isToday, dateKey]);
 
-  // Tap on empty timeline space: map the tap's vertical position (relative to the
-  // block that was tapped, since the day is rendered three times for wrap-around
-  // scrolling) to the start of its 30-minute slot.
+  // Tap on empty timeline space: map the tap's vertical position to the start of its
+  // 30-minute slot.
   const handleGridClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!onEmptySlotClick) return;
     const rect = e.currentTarget.getBoundingClientRect();
@@ -128,21 +116,6 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     const start = new Date(currentDate);
     start.setHours(Math.floor(slot / 60), slot % 60, 0, 0);
     onEmptySlotClick(start);
-  };
-
-  // Infinite scroll wrap handler
-  const handleScroll = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const dayHeight = fullDayHeightRef.current;
-    if (dayHeight <= 0) return;
-
-    const scrollTop = el.scrollTop;
-    if (scrollTop < dayHeight) {
-      el.scrollTop = scrollTop + dayHeight;
-    } else if (scrollTop >= 2 * dayHeight) {
-      el.scrollTop = scrollTop - dayHeight;
-    }
   };
 
   // Expose scrollToNow for parent to call
@@ -156,7 +129,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
         const nowDate = new Date();
         const pph = dayHeight / 24;
         const offset = getInitialScrollTopForWindow(nowDate, pph);
-        el.scrollTop = normalizeScrollToMiddleBlock(offset, dayHeight);
+        el.scrollTop = Math.max(0, offset);
       },
     }),
     []
@@ -181,10 +154,12 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
             <button
               key={event.id}
               type="button"
+              data-calendar-event
               onClick={() => onEventClick?.(event)}
-              className="text-left text-[10px] px-1.5 py-0.5 rounded font-medium w-full truncate"
+              className="text-left text-xs px-2 py-1.5 rounded font-medium w-full truncate"
               style={{
                 ...colorStyle,
+                color: getEventTextStyle(normalizeCalendarIds(event.calendar_id), familyMembers).color,
                 borderLeft: `3px solid ${borderColor}`,
               }}
             >
@@ -193,7 +168,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
           );
         })}
         {allDayEvents.length > 2 && (
-          <div className="text-[10px] text-skydark-text-secondary">
+          <div className="text-xs text-skydark-text-secondary">
             +{allDayEvents.length - 2} more
           </div>
         )}
@@ -204,99 +179,82 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
         ref={scrollRef}
         className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto hide-scrollbar"
         style={{ scrollbarGutter: "stable" }}
-        onScroll={handleScroll}
       >
-        <div className="flex flex-col" style={{ height: totalContentHeight }}>
-          {Array.from({ length: DAY_BLOCKS }, (_, blockIndex) => (
-            <div key={blockIndex} className="flex" style={{ height: fullDayHeight }}>
-              {/* Time labels column */}
-              <div className="flex flex-col flex-shrink-0 w-14 border-r border-gray-200 pr-2">
-                {HOURS.map((h) => (
-                  <div
-                    key={h}
-                    className="text-xs text-skydark-text-secondary"
-                    style={{ height: pixelsPerHour }}
-                  >
-                    {h === 0
-                      ? "12 AM"
-                      : h < 12
-                      ? `${h} AM`
-                      : h === 12
-                      ? "12 PM"
-                      : `${h - 12} PM`}
-                  </div>
-                ))}
-              </div>
-
-              {/* Event grid */}
+        <div className="flex" style={{ height: fullDayHeight }}>
+          {/* Time labels column */}
+          <div className="flex flex-col flex-shrink-0 w-14 border-r border-gray-200 pr-2">
+            {HOURS.map((h) => (
               <div
-                className="flex-1 relative border-l border-gray-200 bg-skydark-bg"
-                style={{ minHeight: fullDayHeight }}
-                onClick={handleGridClick}
+                key={h}
+                className="text-xs text-skydark-text-secondary"
+                style={{ height: pixelsPerHour }}
               >
-                {/* Current time red line (only on today) */}
-                {isToday && (
-                  <div
-                    className="absolute left-0 right-0 z-20 pointer-events-none"
-                    style={{ top: currentTimeTop }}
-                  >
-                    <div className="h-0.5 bg-red-500 w-full" />
-                  </div>
-                )}
-
-                {/* Hour lines */}
-                {HOURS.slice(1).map((h) => (
-                  <div
-                    key={h}
-                    className="absolute left-0 right-0 border-t border-gray-200 pointer-events-none"
-                    style={{ top: h * pixelsPerHour }}
-                  />
-                ))}
-
-                {/* Events */}
-                {timedEvents.map((event) => {
-                  const { top, height, start, end } = getEventPosition(
-                    event,
-                    pixelsPerHour
-                  );
-                  const { style: colorStyle, borderColor } = getEventColorStyle(
-                    normalizeCalendarIds(event.calendar_id),
-                    familyMembers
-                  );
-                  return (
-                    <button
-                      key={`${blockIndex}-${event.id}`}
-                      type="button"
-                      className="absolute left-1 right-1 rounded overflow-hidden text-left shadow-skydark hover:shadow-skydark-hover transition-shadow z-10 min-h-0 min-w-0 justify-start items-start flex flex-col"
-                      style={{
-                        top,
-                        height,
-                        padding: "2px 4px",
-                        ...colorStyle,
-                        borderLeft: `3px solid ${borderColor}`,
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEventClick?.(event);
-                      }}
-                    >
-                      <span className="block font-medium truncate text-[11px] leading-tight w-full">
-                        {event.title}
-                      </span>
-                      <span className="text-[9px] leading-tight text-skydark-text-secondary block">
-                        {format(start, "h:mm a")} - {format(end, "h:mm a")}
-                      </span>
-                      {event.location && height > 50 && (
-                        <span className="text-[9px] text-skydark-text-secondary block truncate mt-0.5 w-full">
-                          {event.location}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                {h === 0
+                  ? "12 AM"
+                  : h < 12
+                  ? `${h} AM`
+                  : h === 12
+                  ? "12 PM"
+                  : `${h - 12} PM`}
               </div>
-            </div>
-          ))}
+            ))}
+          </div>
+
+          {/* Event grid */}
+          <div
+            className="flex-1 relative border-l border-gray-200 bg-skydark-bg"
+            style={{ minHeight: fullDayHeight }}
+            onClick={handleGridClick}
+          >
+            {/* Current time red line (only on today) */}
+            {isToday && (
+              <div
+                className="absolute left-0 right-0 z-20 pointer-events-none"
+                style={{ top: currentTimeTop }}
+              >
+                <div className="h-0.5 bg-red-500 w-full" />
+              </div>
+            )}
+
+            {/* Hour lines */}
+            {HOURS.slice(1).map((h) => (
+              <div
+                key={h}
+                className="absolute left-0 right-0 border-t border-gray-200 pointer-events-none"
+                style={{ top: h * pixelsPerHour }}
+              />
+            ))}
+
+            {/* Events */}
+            {timedEvents.map((event) => {
+              const { top, height } = getEventPosition(event, pixelsPerHour, fullDayHeight);
+              const { style: colorStyle, borderColor } = getEventColorStyle(
+                normalizeCalendarIds(event.calendar_id),
+                familyMembers
+              );
+              return (
+                <button
+                  key={event.id}
+                  type="button"
+                  data-calendar-event
+                  className="event-clip absolute left-1 right-1 rounded text-left shadow-skydark hover:shadow-skydark-hover transition-shadow z-10 min-h-0 min-w-0 flex flex-col items-start justify-start"
+                  style={{
+                    top,
+                    height,
+                    padding: "3px 6px",
+                    ...colorStyle,
+                    borderLeft: `3px solid ${borderColor}`,
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEventClick?.(event);
+                  }}
+                >
+                  <EventBlockText event={event} familyMembers={familyMembers} height={height} />
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

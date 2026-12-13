@@ -11,7 +11,7 @@ import {
 } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
-import { getEventColorStyle, normalizeCalendarIds } from "./EventColorPattern";
+import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 
 const MAX_VISIBLE_EVENTS = 3;
 
@@ -105,11 +105,12 @@ export default function MonthView({
                     className="w-full text-left rounded-sm overflow-hidden min-h-[24px] flex items-center px-2 py-1 text-xs font-medium truncate transition-shadow hover:shadow-sm"
                     style={{
                       ...colorStyle,
+                      color: getEventTextStyle(profileIds, familyMembers).color,
                       borderLeft: `4px solid ${borderColor}`,
                     }}
                     title={ev.title}
                   >
-                    <span className="block truncate text-skydark-text">{ev.title}</span>
+                    <span className="block truncate">{ev.title}</span>
                   </button>
                 );
               })}

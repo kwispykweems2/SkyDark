@@ -49,9 +49,11 @@ interface ModalProps {
   onToggleExpand?: () => void;
   /** Whether the panel is currently full width (used with onToggleExpand). */
   expanded?: boolean;
+  /** "top" stacks the dialog above another open dialog (e.g. a picker or confirmation opened from a side panel). */
+  layer?: "base" | "top";
 }
 
-export default function Modal({ open, onClose, title, children, variant = "center", rightAction, subtitle, onToggleExpand, expanded = false }: ModalProps) {
+export default function Modal({ open, onClose, title, children, variant = "center", rightAction, subtitle, onToggleExpand, expanded = false, layer = "base" }: ModalProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -116,15 +118,15 @@ export default function Modal({ open, onClose, title, children, variant = "cente
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/30 z-40"
+            className={`fixed inset-0 bg-black/30 ${layer === "top" ? "z-[60]" : "z-40"}`}
             onClick={onClose}
             aria-hidden
           />
           <div
             className={
               isSlideRight
-                ? "fixed inset-0 z-50 flex justify-end pointer-events-none"
-                : "fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
+                ? `fixed inset-0 ${layer === "top" ? "z-[70]" : "z-50"} flex justify-end pointer-events-none`
+                : `fixed inset-0 ${layer === "top" ? "z-[70]" : "z-50"} flex items-center justify-center p-4 pointer-events-none`
             }
           >
             <motion.div

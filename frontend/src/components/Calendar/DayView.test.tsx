@@ -37,6 +37,34 @@ describe("Day view tap to add", () => {
   });
 });
 
+describe("Day view events", () => {
+  const long: CalendarEvent = {
+    id: "e2",
+    title: "Workshop",
+    start_time: new Date(2026, 11, 14, 10, 0).toISOString(),
+    end_time: new Date(2026, 11, 14, 14, 0).toISOString(),
+    location: "Office",
+    description: "Bring slides\nsecond line",
+  };
+
+  it("shows the start time, location and one line of the description, not the end time", () => {
+    render(<DayView currentDate={day} events={[long]} familyMembers={[]} />);
+    screen.getByText("Workshop");
+    screen.getByText("10:00 AM");
+    screen.getByText("Office");
+    screen.getByText("Bring slides");
+    expect(screen.queryByText("second line")).toBeNull();
+    expect(screen.queryByText(/2:00 PM/)).toBeNull();
+  });
+
+  it("is a single midnight-to-midnight day, so scrolling stops at the ends", () => {
+    const { container } = render(<DayView currentDate={day} events={[]} familyMembers={[]} />);
+    expect(screen.getAllByText("12 AM")).toHaveLength(1);
+    expect(screen.getAllByText("11 PM")).toHaveLength(1);
+    expect(container.querySelectorAll(".flex-1.relative")).toHaveLength(1);
+  });
+});
+
 describe("Month view tap", () => {
   it("opens the day view when anywhere in a day cell is tapped", () => {
     const onDateClick = vi.fn();
