@@ -84,9 +84,9 @@ export default function MonthView({
             <button
               type="button"
               aria-label={format(d, "EEEE, MMMM d, yyyy")}
-              className={`text-left text-sm w-11 h-11 rounded-full flex items-center justify-center mb-1 ${
+              className={`text-left text-lg font-semibold w-11 h-11 rounded-full flex items-center justify-center mb-1 ${
                 !isCurrentMonth ? "text-gray-400" : "text-skydark-text"
-              } ${isToday(d) ? "bg-red-100 text-red-700 font-semibold" : ""}`}
+              } ${isToday(d) ? "bg-red-100 text-red-700" : ""}`}
             >
               {format(d, "d")}
             </button>

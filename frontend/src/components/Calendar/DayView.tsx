@@ -3,11 +3,11 @@ import { format, parseISO, isSameDay, differenceInMinutes } from "date-fns";
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, normalizeCalendarIds } from "./EventColorPattern";
-import { getInitialScrollTopForFourHourWindow, isAllDayEvent } from "./calendarScrollUtils";
+import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
-const DEFAULT_FOUR_HOUR_VIEWPORT_PX = 240;
-const MIN_EVENT_HEIGHT = 40;
+const DEFAULT_VIEWPORT_PX = 240;
+const MIN_EVENT_HEIGHT = 28;
 const DAY_BLOCKS = 3;
 
 function normalizeScrollToMiddleBlock(offset: number, dayHeight: number): number {
@@ -54,13 +54,13 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
   const fullDayHeightRef = useRef<number>(0);
   const lastInitializedDateRef = useRef<string | null>(null);
   const [now, setNow] = useState(() => new Date());
-  const [timeStripHeight, setTimeStripHeight] = useState(DEFAULT_FOUR_HOUR_VIEWPORT_PX);
+  const [timeStripHeight, setTimeStripHeight] = useState(DEFAULT_VIEWPORT_PX);
 
   const isToday = isSameDay(currentDate, now);
   const dateKey = format(currentDate, "yyyy-MM-dd");
 
   const pixelsPerHour =
-    timeStripHeight > 0 ? Math.max(timeStripHeight / 4, 1) : DEFAULT_FOUR_HOUR_VIEWPORT_PX / 4;
+    timeStripHeight > 0 ? Math.max(timeStripHeight / VISIBLE_HOURS, 1) : DEFAULT_VIEWPORT_PX / VISIBLE_HOURS;
   const fullDayHeight = HOURS.length * pixelsPerHour;
   fullDayHeightRef.current = fullDayHeight;
   const totalContentHeight = DAY_BLOCKS * fullDayHeight;
@@ -109,10 +109,10 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
       ? new Date()
       : (() => {
           const d = new Date();
-          d.setHours(10, 0, 0, 0);
+          d.setHours(13, 0, 0, 0); // centers a 7 AM–7 PM window
           return d;
         })();
-    const offset = getInitialScrollTopForFourHourWindow(referenceDate, pixelsPerHour);
+    const offset = getInitialScrollTopForWindow(referenceDate, pixelsPerHour);
     el.scrollTop = normalizeScrollToMiddleBlock(offset, fullDayHeight);
     lastInitializedDateRef.current = dateKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, isToday, dateKey]);
@@ -155,7 +155,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
         if (!el || dayHeight <= 0) return;
         const nowDate = new Date();
         const pph = dayHeight / 24;
-        const offset = getInitialScrollTopForFourHourWindow(nowDate, pph);
+        const offset = getInitialScrollTopForWindow(nowDate, pph);
         el.scrollTop = normalizeScrollToMiddleBlock(offset, dayHeight);
       },
     }),
@@ -166,7 +166,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     <div className="flex flex-1 min-h-0 flex-col">
       {/* All-day events header - fixed */}
       <div
-        className="flex-shrink-0 border-b border-gray-100 px-3 py-2 flex flex-col gap-1.5 bg-skydark-bg"
+        className="flex-shrink-0 border-b border-gray-200 px-3 py-2 flex flex-col gap-1.5 bg-skydark-bg"
         style={{ scrollbarGutter: "stable" }}
       >
         {allDayEvents.length === 0 && (
@@ -230,7 +230,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
 
               {/* Event grid */}
               <div
-                className="flex-1 relative border-l border-gray-100 bg-skydark-bg"
+                className="flex-1 relative border-l border-gray-200 bg-skydark-bg"
                 style={{ minHeight: fullDayHeight }}
                 onClick={handleGridClick}
               >
@@ -248,7 +248,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                 {HOURS.slice(1).map((h) => (
                   <div
                     key={h}
-                    className="absolute left-0 right-0 border-t border-gray-100 pointer-events-none"
+                    className="absolute left-0 right-0 border-t border-gray-200 pointer-events-none"
                     style={{ top: h * pixelsPerHour }}
                   />
                 ))}

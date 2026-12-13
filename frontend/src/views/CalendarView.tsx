@@ -5,6 +5,7 @@ import WeekView, { type WeekViewRef } from "../components/Calendar/WeekView";
 import DayView, { type DayViewRef } from "../components/Calendar/DayView";
 import EventModal from "../components/Calendar/EventModal";
 import FilterDropdown from "../components/Calendar/FilterDropdown";
+import ViewSwitcher, { type CalendarViewMode } from "../components/Calendar/ViewSwitcher";
 import { normalizeCalendarIds } from "../components/Calendar/EventColorPattern";
 import { useAppContext } from "../contexts/AppContext";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
@@ -21,7 +22,7 @@ const FALLBACK_EVENTS: CalendarEvent[] = [];
 export default function CalendarView() {
   const skydark = useSkydarkDataContext();
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [viewMode, setViewMode] = useState<"month" | "week" | "day" | "agenda">(() => window.matchMedia?.("(max-width: 639px)").matches ? "agenda" : "month");
+  const [viewMode, setViewMode] = useState<CalendarViewMode>(() => window.matchMedia?.("(max-width: 639px)").matches ? "agenda" : "month");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
@@ -165,17 +166,7 @@ export default function CalendarView() {
           </button>
         </div>
         <div className="flex items-center justify-end gap-1.5 flex-wrap">
-          <select
-            value={viewMode}
-            onChange={(e) => setViewMode(e.target.value as "month" | "week" | "day" | "agenda")}
-            className="input-skydark !w-auto min-w-[7.5rem]"
-            aria-label="Calendar view"
-          >
-            <option value="agenda">Agenda</option>
-            <option value="month">Month</option>
-            <option value="week">Week</option>
-            <option value="day">Day</option>
-          </select>
+          <ViewSwitcher value={viewMode} onChange={setViewMode} />
           <FilterDropdown
             familyMembers={familyMembers}
             tasksProgress={tasksProgress}

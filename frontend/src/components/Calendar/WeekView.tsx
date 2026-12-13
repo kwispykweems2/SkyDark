@@ -14,11 +14,11 @@ import type { FamilyMember } from "../../types/calendar";
 import DraggableEventCard from "./DraggableEventCard";
 import DropTargetCell from "./DropTargetCell";
 import { getEventColorStyle, normalizeCalendarIds } from "./EventColorPattern";
-import { getInitialScrollTopForFourHourWindow, isAllDayEvent } from "./calendarScrollUtils";
+import { getInitialScrollTopForWindow, isAllDayEvent, VISIBLE_HOURS } from "./calendarScrollUtils";
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
-const DEFAULT_FOUR_HOUR_VIEWPORT_PX = 240;
-const MIN_EVENT_HEIGHT = 40;
+const DEFAULT_VIEWPORT_PX = 240;
+const MIN_EVENT_HEIGHT = 28;
 const DAY_BLOCKS = 3;
 
 // Helper to normalize scroll position to middle block range [fullDayHeight, 2*fullDayHeight)
@@ -73,12 +73,12 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
   const lastInitializedWeekRef = useRef<string | null>(null);
   const fullDayHeightRef = useRef<number>(0);
   const [now, setNow] = useState(() => new Date());
-  const [timeStripHeight, setTimeStripHeight] = useState(DEFAULT_FOUR_HOUR_VIEWPORT_PX);
+  const [timeStripHeight, setTimeStripHeight] = useState(DEFAULT_VIEWPORT_PX);
   const weekContainsToday = days.some((d) => isSameDay(d, now));
   const weekKey = format(weekStart, "yyyy-MM-dd");
   // Use fallback until ResizeObserver reports real height so time labels and grid render correctly
   const pixelsPerHour =
-    timeStripHeight > 0 ? Math.max(timeStripHeight / 4, 1) : DEFAULT_FOUR_HOUR_VIEWPORT_PX / 4;
+    timeStripHeight > 0 ? Math.max(timeStripHeight / VISIBLE_HOURS, 1) : DEFAULT_VIEWPORT_PX / VISIBLE_HOURS;
   const fullDayHeight = HOURS.length * pixelsPerHour;
   fullDayHeightRef.current = fullDayHeight;
   const totalContentHeight = DAY_BLOCKS * fullDayHeight;
@@ -114,11 +114,11 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
       ? new Date()
       : (() => {
           const d = new Date();
-          d.setHours(10, 0, 0, 0);
+          d.setHours(13, 0, 0, 0); // centers a 7 AM–7 PM window
           return d;
         })();
     // Start in the middle block so we can scroll up or down seamlessly
-    const offset = getInitialScrollTopForFourHourWindow(referenceDate, pixelsPerHour);
+    const offset = getInitialScrollTopForWindow(referenceDate, pixelsPerHour);
     el.scrollTop = normalizeScrollToMiddleBlock(offset, fullDayHeight);
     lastInitializedWeekRef.current = weekKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, weekContainsToday, weekKey]);
@@ -146,7 +146,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
       if (!el || dayHeight <= 0) return;
       const nowDate = new Date();
       const pph = dayHeight / 24;
-      const offset = getInitialScrollTopForFourHourWindow(nowDate, pph);
+      const offset = getInitialScrollTopForWindow(nowDate, pph);
       el.scrollTop = normalizeScrollToMiddleBlock(offset, dayHeight);
     },
   }), []);
@@ -162,7 +162,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
       <div className="flex flex-1 min-h-0 flex-col">
         {/* Row 1: day headers */}
         <div
-          className="flex flex-shrink-0 bg-skydark-bg border-b border-gray-100"
+          className="flex flex-shrink-0 bg-skydark-bg border-b border-gray-200"
           style={{ height: DAY_HEADER_HEIGHT, scrollbarGutter: "stable" }}
         >
           <div className="w-14 flex-shrink-0" aria-hidden />
@@ -180,7 +180,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
         </div>
         {/* Row 2: all-day events (max 2 rows, then +N overflow) */}
         <div
-          className="flex flex-shrink-0 bg-skydark-bg border-b border-gray-100"
+          className="flex flex-shrink-0 bg-skydark-bg border-b border-gray-200"
           style={{ scrollbarGutter: "stable" }}
         >
           <div className="w-14 flex-shrink-0 border-r border-gray-200" aria-hidden />
@@ -228,7 +228,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
             })}
           </div>
         </div>
-        {/* Row 3: single scroll container — 4h viewport, 3x24h content for seamless wrap */}
+        {/* Row 3: single scroll container — 12h viewport, 3x24h content for seamless wrap */}
         <div
           ref={scrollRef}
           className="flex-1 min-h-0 overflow-x-hidden overflow-y-auto hide-scrollbar"
@@ -276,7 +276,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                         {HOURS.slice(1).map((h) => (
                           <div
                             key={h}
-                            className="border-t border-gray-100"
+                            className="border-t border-gray-200"
                             style={{ height: pixelsPerHour - 1 }}
                           />
                         ))}

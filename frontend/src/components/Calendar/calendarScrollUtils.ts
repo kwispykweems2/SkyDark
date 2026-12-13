@@ -44,20 +44,21 @@ export function calculateOptimalScrollPosition(
   return (scrollToMinutes / 60) * pixelsPerHour;
 }
 
-const HOURS_BEFORE_REFERENCE = 2;
+/** Hours of the day visible at once in the Day and Week time grids (sets the hour height). */
+export const VISIBLE_HOURS = 12;
 
 /**
- * Returns scroll offset (in pixels) to center the reference time in a 4-hour viewport.
- * This positions the viewport so the reference time appears at the exact center.
- * The returned value can be negative for early morning times (handled by infinite scroll).
+ * Returns scroll offset (in pixels) that centers the reference time in the visible window
+ * (VISIBLE_HOURS tall). The returned value can be negative for early morning times
+ * (handled by infinite scroll).
  */
-export function getInitialScrollTopForFourHourWindow(
+export function getInitialScrollTopForWindow(
   referenceDate: Date,
-  pixelsPerHour: number
+  pixelsPerHour: number,
+  visibleHours: number = VISIBLE_HOURS
 ): number {
   const minutesFromMidnight =
     referenceDate.getHours() * 60 + referenceDate.getMinutes();
-  // Position 2 hours before the reference time so it's centered in the 4-hour viewport
-  const scrollToMinutes = minutesFromMidnight - HOURS_BEFORE_REFERENCE * 60;
+  const scrollToMinutes = minutesFromMidnight - (visibleHours / 2) * 60;
   return (scrollToMinutes / 60) * pixelsPerHour;
 }

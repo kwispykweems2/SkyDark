@@ -16,10 +16,10 @@ describe("Day view tap to add", () => {
       <DayView currentDate={day} events={[]} familyMembers={[]} onEmptySlotClick={onEmptySlotClick} />
     );
     const grid = container.querySelector(".flex-1.relative") as HTMLElement;
-    // Default layout is 240px / 4h = 60px per hour; jsdom rects are zero-based.
-    // y = 10h20m -> 620px -> slot starts at 10:00 ; y = 10h40m -> 640px -> 10:30
-    fireEvent.click(grid, { clientY: 620 });
-    fireEvent.click(grid, { clientY: 640 });
+    // jsdom has no layout, so the default 240px / 12 visible hours = 20px per hour; rects are zero-based.
+    // y = 10h20m -> 207px -> slot starts at 10:00 ; y = 10h40m -> 213px -> 10:30
+    fireEvent.click(grid, { clientY: 207 });
+    fireEvent.click(grid, { clientY: 213 });
     expect(onEmptySlotClick).toHaveBeenCalledTimes(2);
     const first: Date = onEmptySlotClick.mock.calls[0][0];
     const second: Date = onEmptySlotClick.mock.calls[1][0];

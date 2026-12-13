@@ -50,7 +50,7 @@ export default function FilterDropdown({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className={`btn-ghost gap-1.5 ${
+        className={`btn-ghost min-h-[48px] gap-1.5 ${
           open ? "bg-skydark-accent-bg text-skydark-accent hover:bg-skydark-accent-bg" : ""
         }`}
         aria-expanded={open}
