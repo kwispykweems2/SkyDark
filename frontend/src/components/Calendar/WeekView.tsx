@@ -151,7 +151,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
     },
   }), []);
 
-  const DAY_HEADER_HEIGHT = 40;
+  const DAY_HEADER_HEIGHT = 52;
   const currentDayKey = useMemo(
     () => format(now, "yyyy-MM-dd"),
     [now]
@@ -172,8 +172,8 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                 key={d.toISOString()}
                 className="bg-skydark-bg flex flex-col items-center justify-center"
               >
-                <span className="text-sm font-semibold text-skydark-text">{format(d, "EEE")}</span>
-                <span className="text-xs text-skydark-text-secondary">{format(d, "d")}</span>
+                <span className="text-xs text-skydark-text-secondary">{format(d, "EEE")}</span>
+                <span className="text-lg font-semibold text-skydark-text">{format(d, "d")}</span>
               </div>
             ))}
           </div>
