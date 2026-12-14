@@ -10,21 +10,21 @@ afterEach(cleanup);
 const day = new Date(2026, 11, 14, 0, 0, 0, 0);
 
 describe("Day view tap to add", () => {
-  it("reports the start of the tapped 30-minute slot", () => {
+  it("centers the new one-hour event on the tapped point", () => {
     const onEmptySlotClick = vi.fn();
     const { container } = render(
       <DayView currentDate={day} events={[]} familyMembers={[]} onEmptySlotClick={onEmptySlotClick} />
     );
     const grid = container.querySelector(".flex-1.relative") as HTMLElement;
     // jsdom has no layout, so the default 240px / 12 visible hours = 20px per hour; rects are zero-based.
-    // y = 10h20m -> 207px -> slot starts at 10:00 ; y = 10h40m -> 213px -> 10:30
-    fireEvent.click(grid, { clientY: 207 });
-    fireEvent.click(grid, { clientY: 213 });
+    // A tap at 2:30 starts the event at 2:00 (it runs 2:00 - 3:00); a tap at 2:00 starts it at 1:30.
+    fireEvent.click(grid, { clientY: 50 }); // 2:30
+    fireEvent.click(grid, { clientY: 40 }); // 2:00
     expect(onEmptySlotClick).toHaveBeenCalledTimes(2);
     const first: Date = onEmptySlotClick.mock.calls[0][0];
     const second: Date = onEmptySlotClick.mock.calls[1][0];
-    expect([first.getFullYear(), first.getMonth(), first.getDate(), first.getHours(), first.getMinutes()]).toEqual([2026, 11, 14, 10, 0]);
-    expect([second.getHours(), second.getMinutes()]).toEqual([10, 30]);
+    expect([first.getFullYear(), first.getMonth(), first.getDate(), first.getHours(), first.getMinutes()]).toEqual([2026, 11, 14, 2, 0]);
+    expect([second.getHours(), second.getMinutes()]).toEqual([1, 30]);
   });
 
   it("tapping an existing event edits it instead of adding", () => {

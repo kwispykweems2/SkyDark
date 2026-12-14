@@ -110,3 +110,13 @@ export function eventSegmentForDay(event: CalendarEvent, day: Date): EventDaySeg
     continuesToNext: end > dayEnd,
   };
 }
+
+/**
+ * Start (minutes after midnight) of the new one-hour event for a tap at `tappedMinutes`.
+ * The tap is the center of the event: the tapped time is rounded to the nearest half hour and
+ * the event starts 30 minutes before that (a tap at 2:30 starts 2:00; a tap at 2:00 starts 1:30).
+ * It never starts before midnight.
+ */
+export function newEventStartMinutes(tappedMinutes: number): number {
+  return Math.max(0, Math.round(tappedMinutes / 30) * 30 - 30);
+}

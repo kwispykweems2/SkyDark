@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventSegmentForDay, eventTouchesDay, viewForTappedDate, WIDE_SCREEN_QUERY } from "./calendarScrollUtils";
+import { eventSegmentForDay, eventTouchesDay, newEventStartMinutes, viewForTappedDate, WIDE_SCREEN_QUERY } from "./calendarScrollUtils";
 import type { CalendarEvent } from "../../types/calendar";
 
 describe("viewForTappedDate", () => {
@@ -68,5 +68,27 @@ describe("eventSegmentForDay", () => {
   it("shows an event without an end as an hour long", () => {
     const seg = eventSegmentForDay(event(at(14, 9)), at(14))!;
     expect(seg.end.getTime()).toBe(at(14, 10).getTime());
+  });
+});
+
+describe("newEventStartMinutes", () => {
+  const hm = (h: number, m = 0) => h * 60 + m;
+
+  it("starts the event so the tapped point is its center", () => {
+    expect(newEventStartMinutes(hm(2, 30))).toBe(hm(2, 0)); // tap 2:30 -> 2:00 - 3:00
+    expect(newEventStartMinutes(hm(2, 0))).toBe(hm(1, 30)); // tap 2:00 -> 1:30 - 2:30
+  });
+
+  it("snaps a tap between marks to the nearest half hour first", () => {
+    expect(newEventStartMinutes(hm(2, 10))).toBe(hm(1, 30)); // nearest mark 2:00
+    expect(newEventStartMinutes(hm(2, 20))).toBe(hm(2, 0)); // nearest mark 2:30
+    expect(newEventStartMinutes(hm(2, 44))).toBe(hm(2, 0)); // nearest mark 2:30
+    expect(newEventStartMinutes(hm(2, 46))).toBe(hm(2, 30)); // nearest mark 3:00
+  });
+
+  it("never starts before midnight, and can start at 11:30 PM", () => {
+    expect(newEventStartMinutes(hm(0, 10))).toBe(0);
+    expect(newEventStartMinutes(0)).toBe(0);
+    expect(newEventStartMinutes(hm(23, 50))).toBe(hm(23, 30));
   });
 });

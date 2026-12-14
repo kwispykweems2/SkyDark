@@ -9,6 +9,7 @@ import {
   eventSegmentForDay,
   eventTouchesDay,
   GRID_TOP_PADDING,
+  newEventStartMinutes,
   getInitialScrollTopForWindow,
   isAllDayEvent,
   VISIBLE_HOURS,
@@ -32,7 +33,7 @@ interface DayViewProps {
   events: CalendarEvent[];
   familyMembers: FamilyMember[];
   onEventClick?: (event: CalendarEvent) => void;
-  /** Called with the start of the tapped 30-minute slot when empty timeline space is tapped. */
+  /** Called with the start of a one-hour event centered on the tapped point when empty timeline space is tapped. */
   onEmptySlotClick?: (start: Date) => void;
   /** Time range of the event being added, highlighted in the grid. */
   draftRange?: DraftRange | null;
@@ -122,13 +123,12 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     if (span) scrollSpanIntoView(el, { ...span, top: span.top + GRID_TOP_PADDING }, pixelsPerHour);
   }, [draftStart, draftEnd, pixelsPerHour, dateKey]);
 
-  // Tap on empty timeline space: map the tap's vertical position to the start of its
-  // 30-minute slot.
+  // Tap on empty timeline space: the new one-hour event is centered on the tapped point.
   const handleGridClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!onEmptySlotClick) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const minutes = ((e.clientY - rect.top) / pixelsPerHour) * 60;
-    const slot = Math.min(Math.max(Math.floor(minutes / 30) * 30, 0), 23 * 60 + 30);
+    const slot = newEventStartMinutes(minutes);
     const start = new Date(currentDate);
     start.setHours(Math.floor(slot / 60), slot % 60, 0, 0);
     onEmptySlotClick(start);

@@ -21,17 +21,17 @@ function columns(container: HTMLElement) {
 }
 
 describe("Week view tap to add", () => {
-  it("reports the day and 30-minute slot that was tapped", () => {
+  it("starts a one-hour event centered on the tapped day and time", () => {
     const onEmptySlotClick = vi.fn();
     const { container } = render(
       <WeekView currentDate={monday} events={[]} familyMembers={[]} onEmptySlotClick={onEmptySlotClick} />
     );
     expect(columns(container)).toHaveLength(7);
-    fireEvent.click(columns(container)[2], { clientY: 210 }); // 10.5h -> 10:30 on Tuesday
-    fireEvent.click(columns(container)[0], { clientY: 195 }); // 9.75h -> 9:30 on Sunday
+    fireEvent.click(columns(container)[2], { clientY: 50 }); // 2:30 on Tuesday: the event starts at 2:00
+    fireEvent.click(columns(container)[0], { clientY: 40 }); // 2:00 on Sunday: the event starts at 1:30
     const [tuesday, sunday]: Date[] = onEmptySlotClick.mock.calls.map((c) => c[0]);
-    expect([tuesday.getMonth(), tuesday.getDate(), tuesday.getHours(), tuesday.getMinutes()]).toEqual([11, 15, 10, 30]);
-    expect([sunday.getDate(), sunday.getHours(), sunday.getMinutes()]).toEqual([13, 9, 30]);
+    expect([tuesday.getMonth(), tuesday.getDate(), tuesday.getHours(), tuesday.getMinutes()]).toEqual([11, 15, 2, 0]);
+    expect([sunday.getDate(), sunday.getHours(), sunday.getMinutes()]).toEqual([13, 1, 30]);
   });
 
   it("opens an existing event instead of adding one", () => {

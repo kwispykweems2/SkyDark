@@ -21,6 +21,7 @@ import {
   getInitialScrollTopForWindow,
   GRID_TOP_PADDING,
   isAllDayEvent,
+  newEventStartMinutes,
   VISIBLE_HOURS,
   type EventDaySegment,
 } from "./calendarScrollUtils";
@@ -43,7 +44,7 @@ interface WeekViewProps {
   familyMembers: FamilyMember[];
   onEventClick?: (event: CalendarEvent) => void;
   onEventMove?: (eventId: string, newStart: Date, newEnd: Date) => void;
-  /** Called with the start of the tapped 30-minute slot when empty space in a day is tapped. */
+  /** Called with the start of a one-hour event centered on the tapped point when empty space in a day is tapped. */
   onEmptySlotClick?: (start: Date) => void;
   /** Time range of the event being added, highlighted in the grid. */
   draftRange?: DraftRange | null;
@@ -74,14 +75,14 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
   fullDayHeightRef.current = fullDayHeight;
   const currentTimeTop = ((now.getHours() * 60 + now.getMinutes()) / 60) * pixelsPerHour;
 
-  // Tap on empty space in a day column: the start of the tapped 30-minute slot.
+  // Tap on empty space in a day column: the new one-hour event is centered on the tapped point.
   const handleColumnClick = (e: React.MouseEvent<HTMLDivElement>, day: Date) => {
     if (!onEmptySlotClick) return;
     // Releasing a mouse drag inside the same column also produces a click; that isn't a tap.
     if (Date.now() - lastDragEndRef.current < 400) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const minutes = ((e.clientY - rect.top) / pixelsPerHour) * 60;
-    const slot = Math.min(Math.max(Math.floor(minutes / 30) * 30, 0), 23 * 60 + 30);
+    const slot = newEventStartMinutes(minutes);
     const start = new Date(day);
     start.setHours(Math.floor(slot / 60), slot % 60, 0, 0);
     onEmptySlotClick(start);
