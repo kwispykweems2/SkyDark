@@ -1,5 +1,4 @@
 import { useMemo, useState, useEffect } from "react";
-import { subscribeEntities } from "home-assistant-js-websocket";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 
 export interface WeeklyDay {
@@ -67,7 +66,7 @@ function buildMockWeeklyForecast(): WeeklyDay[] {
 }
 
 /** Build WeeklyDay[] from HA weather entity forecast attribute. */
-function forecastFromHA(forecast: Array<{ datetime?: string; temperature?: number; templow?: number; condition?: string; precipitation?: number }> | undefined): WeeklyDay[] | null {
+function forecastFromHA(forecast: Array<{ datetime?: string; temperature?: number; templow?: number; condition?: string; precipitation?: number; precipitation_probability?: number }> | undefined): WeeklyDay[] | null {
   if (!Array.isArray(forecast) || forecast.length === 0) return null;
   const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const today = new Date();
@@ -83,7 +82,7 @@ function forecastFromHA(forecast: Array<{ datetime?: string; temperature?: numbe
       dayLabel: isToday ? "Today" : dayNames[d.getDay()],
       tempMin: low,
       tempMax: temp,
-      precipitation: typeof f.precipitation === "number" ? f.precipitation : 0,
+      precipitation: typeof f.precipitation_probability === "number" ? f.precipitation_probability : typeof f.precipitation === "number" ? f.precipitation : 0,
       condition: mapCondition(f.condition),
     });
   }
@@ -97,17 +96,36 @@ export function useWeeklyWeather(): WeeklyDay[] {
   useEffect(() => {
     const conn = skydark?.data?.connection;
     const entityId = skydark?.data?.config?.weather_entity;
-    if (!conn || !entityId || typeof entityId !== "string") {
+    if (!conn || !entityId || typeof entityId !== "string" || typeof conn.subscribeMessage !== "function") {
       setHaForecast(null);
       return;
     }
-    const unsub = subscribeEntities(conn, (entities) => {
-      const entity = entities[entityId];
-      const forecast = entity?.attributes?.forecast;
-      const parsed = forecastFromHA(Array.isArray(forecast) ? forecast : undefined);
-      setHaForecast(parsed);
-    });
-    return () => unsub();
+    // Subscribe to this one entity's daily forecast only. (The previous subscribeEntities() call
+    // delivered every state change of every Home Assistant entity to this hook, re-rendering the
+    // header constantly, and HA no longer exposes `forecast` as an entity attribute.)
+    let disposed = false;
+    let unsub: (() => void) | undefined;
+    let lastKey = "";
+    conn
+      .subscribeMessage<{ forecast?: unknown }>(
+        (msg) => {
+          const parsed = forecastFromHA(Array.isArray(msg.forecast) ? (msg.forecast as never) : undefined);
+          const key = JSON.stringify(parsed);
+          if (key === lastKey) return;
+          lastKey = key;
+          setHaForecast(parsed);
+        },
+        { type: "weather/subscribe_forecast", forecast_type: "daily", entity_id: entityId }
+      )
+      .then((u) => {
+        if (disposed) void u();
+        else unsub = u;
+      })
+      .catch(() => setHaForecast(null));
+    return () => {
+      disposed = true;
+      unsub?.();
+    };
   }, [skydark?.data?.connection, skydark?.data?.config?.weather_entity]);
 
   return useMemo(() => {

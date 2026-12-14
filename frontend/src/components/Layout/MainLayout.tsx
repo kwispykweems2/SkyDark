@@ -5,32 +5,18 @@ import Header from "./Header";
 import { useAppContext } from "../../contexts/AppContext";
 import { usePhotosContext } from "../../contexts/PhotosContext";
 import { useIdleDetection } from "../../hooks/useIdleDetection";
+import { useMinuteClock } from "../../hooks/useMinuteClock";
 import { useWeeklyWeather, getWeatherIcon } from "../../hooks/useWeeklyWeather";
 
 function SleepModeTime() {
   const { settings } = useAppContext();
-  const [time, setTime] = useState("");
+  const time = useMinuteClock();
   const scale = settings.screensaverTimeDisplayScale ?? 50;
   const sizeClass =
     scale <= 20 ? "text-2xl" :
     scale <= 40 ? "text-3xl" :
     scale <= 60 ? "text-4xl" :
     scale <= 80 ? "text-5xl" : "text-7xl";
-
-  useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setTime(
-        now.toLocaleTimeString("en-US", {
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      );
-    };
-    update();
-    const id = setInterval(update, 1000);
-    return () => clearInterval(id);
-  }, []);
 
   return (
     <div
@@ -163,6 +149,7 @@ function ScreenSaverOverlay() {
           alt={currentPhoto?.caption || "Slideshow"}
           className="absolute inset-0 w-full h-full object-cover pointer-events-none"
           draggable={false}
+          decoding="async"
         />
       ) : transitionType === "fade" ? (
         <>
@@ -172,6 +159,7 @@ function ScreenSaverOverlay() {
             className="absolute inset-0 w-full h-full object-cover pointer-events-none"
             style={{ ...transitionStyle, opacity: visibleLayer === 0 ? 1 : 0 }}
             draggable={false}
+          decoding="async"
             aria-hidden
           />
           <img
@@ -180,6 +168,7 @@ function ScreenSaverOverlay() {
             className="absolute inset-0 w-full h-full object-cover pointer-events-none"
             style={{ ...transitionStyle, opacity: visibleLayer === 1 ? 1 : 0 }}
             draggable={false}
+          decoding="async"
             aria-hidden
           />
           <img
@@ -187,6 +176,7 @@ function ScreenSaverOverlay() {
             alt={currentPhoto?.caption || nextPhoto?.caption || "Slideshow"}
             className="absolute inset-0 w-full h-full object-cover pointer-events-none sr-only"
             draggable={false}
+          decoding="async"
           />
         </>
       ) : (
@@ -200,6 +190,7 @@ function ScreenSaverOverlay() {
               transform: visibleLayer === 0 ? "translateX(0)" : "translateX(-100%)",
             }}
             draggable={false}
+          decoding="async"
             aria-hidden
           />
           <img
@@ -211,6 +202,7 @@ function ScreenSaverOverlay() {
               transform: visibleLayer === 1 ? "translateX(0)" : "translateX(100%)",
             }}
             draggable={false}
+          decoding="async"
             aria-hidden
           />
           <img
@@ -218,6 +210,7 @@ function ScreenSaverOverlay() {
             alt={currentPhoto?.caption || nextPhoto?.caption || "Slideshow"}
             className="absolute inset-0 w-full h-full object-cover pointer-events-none sr-only"
             draggable={false}
+          decoding="async"
           />
         </>
       )}

@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import {
   format,
   startOfMonth,
@@ -46,7 +47,14 @@ export default function MonthView({
     day = addDays(day, 1);
   }
 
-  const getEventsForDay = (d: Date) => events.filter((e) => eventTouchesDay(e, d));
+  // Computed once per events/month change (not on every render, e.g. while a draft highlight moves).
+  const eventsByDay = useMemo(() => {
+    const map = new Map<number, CalendarEvent[]>();
+    for (const d of days) map.set(d.getTime(), events.filter((e) => eventTouchesDay(e, d)));
+    return map;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, calendarStart.getTime(), calendarEnd.getTime()]);
+  const getEventsForDay = (d: Date) => eventsByDay.get(d.getTime()) ?? [];
 
   const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 

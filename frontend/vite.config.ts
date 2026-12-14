@@ -32,6 +32,15 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
       },
       output: {
+        manualChunks(id: string) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return "vendor-react";
+          if (/node_modules\/(react-router|react-router-dom|@remix-run)/.test(id)) return "vendor-router";
+          if (id.includes("framer-motion")) return "vendor-motion";
+          if (/node_modules\/(react-dnd|dnd-core|@react-dnd|react-dnd-touch-backend|react-dnd-html5-backend)/.test(id)) return "vendor-dnd";
+          if (id.includes("home-assistant-js-websocket")) return "vendor-ha";
+          return undefined;
+        },
         entryFileNames: "assets/[name]-[hash].js",
         chunkFileNames: "assets/[name]-[hash].js",
         assetFileNames: "assets/[name]-[hash][extname]",

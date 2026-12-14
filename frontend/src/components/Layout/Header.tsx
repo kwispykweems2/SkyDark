@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useAppContext } from "../../contexts/AppContext";
 import PinPrompt from "../Common/PinPrompt";
+import { useMinuteClock } from "../../hooks/useMinuteClock";
 import { useWeeklyWeather, getWeatherIcon } from "../../hooks/useWeeklyWeather";
 
 interface HeaderProps {
@@ -28,27 +29,12 @@ function UnlockIcon({ className }: { className?: string }) {
 export default function Header({
   weatherEntity: _weatherEntity,
 }: HeaderProps) {
-  const [time, setTime] = useState("");
+  const time = useMinuteClock();
   const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
   const { settings, isLocked, unlockApp, setIsLocked } = useAppContext();
   const familyName = settings.familyName?.trim() || "My Family";
   const week = useWeeklyWeather();
   const todayWeather = week[0];
-
-  useEffect(() => {
-    const update = () => {
-      const now = new Date();
-      setTime(
-        now.toLocaleTimeString("en-US", {
-          hour: "numeric",
-          minute: "2-digit",
-        })
-      );
-    };
-    update();
-    const id = setInterval(update, 1000);
-    return () => clearInterval(id);
-  }, []);
 
   return (
     <header

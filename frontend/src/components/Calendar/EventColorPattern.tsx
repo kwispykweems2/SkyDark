@@ -56,6 +56,9 @@ function buildDiagonalPatternDataUrl(colors: string[]): string {
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }
 
+/** Building and URL-encoding the SVG is costly and the same few colour combos repeat on every render. */
+const patternCache = new Map<string, string>();
+
 export interface EventColorStyleResult {
   style: React.CSSProperties;
   borderColor: string;
@@ -79,7 +82,12 @@ export function getEventColorStyle(
     };
   }
 
-  const dataUrl = buildDiagonalPatternDataUrl(colors);
+  const cacheKey = colors.join(",");
+  let dataUrl = patternCache.get(cacheKey);
+  if (!dataUrl) {
+    dataUrl = buildDiagonalPatternDataUrl(colors);
+    patternCache.set(cacheKey, dataUrl);
+  }
   return {
     style: {
       backgroundImage: dataUrl,

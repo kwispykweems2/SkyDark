@@ -72,6 +72,24 @@ const initialState: SkydarkDataState = {
   error: null,
 };
 
+/** Keep the previous reference when the new value is deeply equal, so unchanged data doesn't re-render consumers. */
+function same<T>(prev: T, next: T): T {
+  if (prev === next) return prev;
+  try {
+    return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+  } catch {
+    return next;
+  }
+}
+
+/** Shallow merge that returns `prev` itself when nothing actually changed. */
+function merge(prev: SkydarkDataState, patch: Partial<SkydarkDataState>): SkydarkDataState {
+  for (const k of Object.keys(patch) as (keyof SkydarkDataState)[]) {
+    if (prev[k] !== patch[k]) return { ...prev, ...patch };
+  }
+  return prev;
+}
+
 export function useSkydarkData(): {
   data: SkydarkDataState;
   refetch: () => Promise<void>;
@@ -115,20 +133,19 @@ export function useSkydarkData(): {
         version: configRes.version ?? null,
       };
 
-      setData((prev) => ({
-        ...prev,
+      setData((prev) => merge(prev, {
         connection: conn,
-        events: eventVersion === eventRequest.current ? events : prev.events,
-        tasks: tasksRes.tasks ?? [],
-        lists: listsRes.lists ?? [],
-        listItems,
-        meals: mealVersion === mealRequest.current ? mealsRes.meals ?? [] : prev.meals,
-        recipes: recipesRes.recipes ?? [],
-        mealCategories: recipesRes.categories ?? [],
-        familyMembers: Array.isArray(familyRes.family_members) ? familyRes.family_members : [],
-        config,
-        pointsByMember: pointsRes.points_by_member ?? {},
-        rewards: rewardsRes.rewards ?? [],
+        events: eventVersion === eventRequest.current ? same(prev.events, events) : prev.events,
+        tasks: same(prev.tasks, tasksRes.tasks ?? []),
+        lists: same(prev.lists, listsRes.lists ?? []),
+        listItems: same(prev.listItems, listItems),
+        meals: mealVersion === mealRequest.current ? same(prev.meals, mealsRes.meals ?? []) : prev.meals,
+        recipes: same(prev.recipes, recipesRes.recipes ?? []),
+        mealCategories: same(prev.mealCategories, recipesRes.categories ?? []),
+        familyMembers: same(prev.familyMembers, Array.isArray(familyRes.family_members) ? familyRes.family_members : []),
+        config: same(prev.config, config),
+        pointsByMember: same(prev.pointsByMember, pointsRes.points_by_member ?? {}),
+        rewards: same(prev.rewards, rewardsRes.rewards ?? []),
         loading: false,
         error: null,
       }));
@@ -137,7 +154,7 @@ export function useSkydarkData(): {
   );
 
   const refetch = useCallback(async () => {
-    setData((prev) => ({ ...prev, loading: !prev.connection, error: null }));
+    setData((prev) => merge(prev, { loading: !prev.connection, error: null }));
     try {
       const conn = await getHAConnection();
       await load(conn);
@@ -163,7 +180,7 @@ export function useSkydarkData(): {
         const request = ++eventRequest.current;
         const res = await fetchEvents(conn, start, end);
         const events = (res.events ?? []).map((e: SkydarkEvent) => eventToCalendarEvent(e));
-        if (request === eventRequest.current) setData((prev) => ({ ...prev, events }));
+        if (request === eventRequest.current) setData((prev) => { const next = same(prev.events, events); return next === prev.events ? prev : { ...prev, events: next }; });
       } catch {
         // keep previous events on partial failure
       }
@@ -182,7 +199,7 @@ export function useSkydarkData(): {
         mealRange.current = { start, end };
         const request = ++mealRequest.current;
         const res = await fetchMeals(conn, start.slice(0,10), end.slice(0,10));
-        if (request === mealRequest.current) setData((prev) => ({ ...prev, meals: res.meals ?? [] }));
+        if (request === mealRequest.current) setData((prev) => { const next = same(prev.meals, res.meals ?? []); return next === prev.meals ? prev : { ...prev, meals: next }; });
       } catch {
         // keep previous meals
       }
@@ -193,7 +210,7 @@ export function useSkydarkData(): {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setData((prev) => ({ ...prev, loading: !prev.connection, error: null }));
+      setData((prev) => merge(prev, { loading: !prev.connection, error: null }));
       try {
         const conn = await getHAConnection();
         if (cancelled) return;
@@ -224,14 +241,21 @@ export function useSkydarkData(): {
       clearTimeout(timer);
       timer = setTimeout(() => void refetch(), 150);
     };
+    let pollMs = 60_000;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const startPolling = () => { clearInterval(interval); interval = setInterval(refresh, pollMs); };
     if (typeof conn.subscribeEvents === "function") {
       conn.subscribeEvents(refresh, "skydark_calendar_updated").then(unsub => {
-        if (disposed) unsub(); else unsubscribe = unsub;
-      }).catch(() => { /* polling below provides a fallback */ });
+        if (disposed) { unsub(); return; }
+        unsubscribe = unsub;
+        // Updates are pushed, so the poll is only a safety net.
+        pollMs = 5 * 60_000;
+        startPolling();
+      }).catch(() => { /* the 60s poll below provides a fallback */ });
     }
     conn.addEventListener("ready", refresh);
     document.addEventListener("visibilitychange", refresh);
-    const interval = setInterval(refresh, 60_000);
+    startPolling();
     return () => {
       disposed = true; clearTimeout(timer); clearInterval(interval); unsubscribe?.();
       conn.removeEventListener("ready", refresh);

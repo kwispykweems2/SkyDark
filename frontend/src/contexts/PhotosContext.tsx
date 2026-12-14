@@ -30,7 +30,7 @@ export interface PhotoItem {
 const SAMPLE_PHOTO_COUNT = 8;
 const SAMPLE_PHOTOS: PhotoItem[] = Array.from({ length: SAMPLE_PHOTO_COUNT }, (_, i) => ({
   id: `sample-${i + 1}`,
-  url: `${import.meta.env.BASE_URL}default-photos/${i + 1}.png`,
+  url: `${import.meta.env.BASE_URL}default-photos/${i + 1}.jpg`,
   caption: "",
   sample: true,
 }));

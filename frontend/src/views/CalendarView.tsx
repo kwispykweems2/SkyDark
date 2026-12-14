@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, isSameDay, isSameMonth, isSameWeek, startOfWeek } from "date-fns";
 import MonthView from "../components/Calendar/MonthView";
 import WeekView, { type WeekViewRef } from "../components/Calendar/WeekView";
@@ -78,12 +78,16 @@ export default function CalendarView() {
     }
   }, [viewMode]);
 
-  const filteredEvents = events.filter((e) => {
-    const ids = normalizeCalendarIds(e.calendar_id);
-    if (ids.length === 0) return true;
-    // Show event if at least one selected (visible) member is assigned to the event.
-    return ids.some((id) => memberVisibility[id] !== false);
-  });
+  const filteredEvents = useMemo(
+    () =>
+      events.filter((e) => {
+        const ids = normalizeCalendarIds(e.calendar_id);
+        if (ids.length === 0) return true;
+        // Show event if at least one selected (visible) member is assigned to the event.
+        return ids.some((id) => memberVisibility[id] !== false);
+      }),
+    [events, memberVisibility]
+  );
 
   const handleSaveEvent = (data: Partial<CalendarEvent> & { id?: string }) => {
     const isAdd = !data.id;

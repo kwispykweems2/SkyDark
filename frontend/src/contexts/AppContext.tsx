@@ -10,6 +10,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   type ReactNode,
 } from "react";
 import type { FamilyMember } from "../types/calendar";
@@ -206,6 +207,10 @@ function loadAuthenticated(): boolean {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const skydark = useSkydarkDataContext();
+  // Callbacks read the latest data context through a ref so their identity (and the context value)
+  // doesn't change on every data refresh.
+  const skydarkRef = useRef(skydark);
+  skydarkRef.current = skydark;
   const [familyMembers, setFamilyMembersState] = useState<FamilyMember[]>(loadMembers);
   const [settings, setSettingsState] = useState<AppSettings>(loadSettings);
   const [isAuthenticated, setAuthenticatedState] = useState(loadAuthenticated);
@@ -217,11 +222,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!skydark?.data?.connection) return;
     if (Array.isArray(skydark.data.familyMembers) && skydark.data.familyMembers.length > 0) {
       const valid = skydark.data.familyMembers.filter((m) => isValidMember(m));
-      if (valid.length > 0) setFamilyMembersState(valid);
+      if (valid.length > 0) {
+        setFamilyMembersState((prev) => (JSON.stringify(prev) === JSON.stringify(valid) ? prev : valid));
+      }
     }
     const familyName = skydark.data.config?.family_name;
     if (typeof familyName === "string" && familyName.trim()) {
-      setSettingsState((prev) => ({ ...prev, familyName: familyName.trim() }));
+      setSettingsState((prev) => (prev.familyName === familyName.trim() ? prev : { ...prev, familyName: familyName.trim() }));
     }
   }, [skydark?.data?.connection, skydark?.data?.familyMembers, skydark?.data?.config?.family_name]);
 
@@ -264,23 +271,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       initial: member.initial ?? member.name.charAt(0).toUpperCase(),
     };
     setFamilyMembersState((prev) => [...prev, newMember]);
-    const conn = skydark?.data?.connection;
+    const conn = skydarkRef.current?.data?.connection;
     if (conn) {
       void serviceAddFamilyMember(conn, {
         name: newMember.name,
         color: newMember.color,
         initial: newMember.initial,
         avatar_url: newMember.avatar_url,
-      }).then(() => skydark?.refetch());
+      }).then(() => skydarkRef.current?.refetch());
     }
     return newMember;
-  }, [skydark]);
+  }, []);
 
   const updateFamilyMember = useCallback((id: string, updates: Partial<FamilyMember>) => {
     setFamilyMembersState((prev) =>
       prev.map((m) => (m.id === id ? { ...m, ...updates } : m))
     );
-    const conn = skydark?.data?.connection;
+    const conn = skydarkRef.current?.data?.connection;
     if (conn) {
       void serviceUpdateFamilyMember(conn, {
         member_id: id,
@@ -289,17 +296,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
         initial: updates.initial,
         avatar_url: updates.avatar_url,
         sort_order: updates.sort_order,
-      }).then(() => skydark?.refetch());
+      }).then(() => skydarkRef.current?.refetch());
     }
-  }, [skydark]);
+  }, []);
 
   const removeFamilyMember = useCallback((id: string) => {
     setFamilyMembersState((prev) => prev.filter((m) => m.id !== id));
-    const conn = skydark?.data?.connection;
+    const conn = skydarkRef.current?.data?.connection;
     if (conn) {
-      void serviceDeleteFamilyMember(conn, id).then(() => skydark?.refetch());
+      void serviceDeleteFamilyMember(conn, id).then(() => skydarkRef.current?.refetch());
     }
-  }, [skydark]);
+  }, []);
 
   const setSettings = useCallback((updates: Partial<AppSettings>) => {
     setSettingsState((prev) => ({ ...prev, ...updates }));
