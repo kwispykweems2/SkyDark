@@ -50,7 +50,7 @@ export default function FilterDropdown({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className={`btn-ghost min-h-[48px] gap-1.5 ${
+        className={`btn-ghost min-h-[44px] sm:min-h-[48px] px-2.5 sm:px-3.5 gap-1.5 ${
           open ? "bg-skydark-accent-bg text-skydark-accent hover:bg-skydark-accent-bg" : ""
         }`}
         aria-expanded={open}
@@ -58,8 +58,9 @@ export default function FilterDropdown({
         aria-label="Filter calendar"
       >
         <FilterIcon className="w-4 h-4" />
-        Filter
-        <span className="text-xs opacity-80">▼</span>
+        {/* Just the icon on phones, to keep the calendar header on one line. */}
+        <span className="hidden sm:inline">Filter</span>
+        <span className="hidden sm:inline text-xs opacity-80">▼</span>
       </button>
       {open && (
         <div

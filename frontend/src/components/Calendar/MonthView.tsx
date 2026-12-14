@@ -77,7 +77,7 @@ export default function MonthView({
             key={d.toISOString()}
             onClick={() => onDateClick?.(d)}
             {...(draftRange && rangeCoversDay(draftRange, d) ? { "data-draft-highlight": true } : {})}
-            className={`min-w-0 min-h-[100px] p-1 flex flex-col cursor-pointer ${
+            className={`min-w-0 min-h-[100px] p-0.5 sm:p-1 flex flex-col cursor-pointer ${
               draftRange && rangeCoversDay(draftRange, d)
                 ? "bg-skydark-accent/15 ring-2 ring-inset ring-skydark-accent"
                 : "bg-skydark-bg active:bg-gray-100"
@@ -93,7 +93,7 @@ export default function MonthView({
             >
               {format(d, "d")}
             </button>
-            <div className="flex-1 space-y-1 overflow-hidden">
+            <div className="flex-1 space-y-0.5 sm:space-y-1 overflow-hidden">
               {visibleEvents.map((ev) => {
                 const profileIds = normalizeCalendarIds(ev.calendar_id);
                 const { style: colorStyle, borderColor } = getEventColorStyle(profileIds, familyMembers);
@@ -105,11 +105,12 @@ export default function MonthView({
                       e.stopPropagation();
                       onEventClick?.(ev);
                     }}
-                    className="w-full text-left rounded-sm overflow-hidden min-h-[24px] flex items-center px-2 py-1 text-xs font-medium truncate transition-shadow hover:shadow-sm"
+                    data-calendar-event
+                    className="w-full text-left rounded-sm overflow-hidden min-h-[20px] sm:min-h-[24px] flex items-center px-1 py-0 sm:px-2 sm:py-1 text-xs leading-tight font-medium truncate transition-shadow hover:shadow-sm"
                     style={{
                       ...colorStyle,
                       color: getEventTextStyle(profileIds, familyMembers).color,
-                      borderLeft: `4px solid ${borderColor}`,
+                      borderLeft: `3px solid ${borderColor}`,
                     }}
                     title={ev.title}
                   >
@@ -120,7 +121,8 @@ export default function MonthView({
               {moreCount > 0 && (
                 <button
                   type="button"
-                  className="w-full text-left text-xs font-medium text-skydark-text-secondary px-2 py-1.5 rounded-lg hover:bg-gray-100"
+                  data-calendar-event
+                  className="w-full text-left text-xs font-medium text-skydark-text-secondary px-1 py-0.5 sm:px-2 sm:py-1.5 rounded-lg hover:bg-gray-100"
                 >
                   +{moreCount} more
                 </button>

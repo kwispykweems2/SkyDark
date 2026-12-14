@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
-import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, isSameDay, isSameMonth, isSameWeek } from "date-fns";
+import { format, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, isSameDay, isSameMonth, isSameWeek, startOfWeek } from "date-fns";
 import MonthView from "../components/Calendar/MonthView";
 import WeekView, { type WeekViewRef } from "../components/Calendar/WeekView";
 import DayView, { type DayViewRef } from "../components/Calendar/DayView";
@@ -11,6 +11,7 @@ import { useAppContext } from "../contexts/AppContext";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import PinPrompt from "../components/Common/PinPrompt";
 import ChevronIcon from "../components/Common/ChevronIcon";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { viewForTappedDate, WIDE_SCREEN_QUERY } from "../components/Calendar/calendarScrollUtils";
 import type { DraftRange } from "../components/Calendar/draftRange";
 import FloatingActionButton from "../components/Common/FloatingActionButton";
@@ -21,16 +22,31 @@ import type { CalendarEvent } from "../types/calendar";
 
 const FALLBACK_EVENTS: CalendarEvent[] = [];
 
+const PHONE_QUERY = "(max-width: 639px)";
+
+/** Title of the calendar header; shortened (abbreviated months, week as a date range) on phones to fit one line. */
+function calendarTitle(viewMode: CalendarViewMode, date: Date, short: boolean): string {
+  if (viewMode === "month") return format(date, short ? "MMM yyyy" : "MMMM yyyy");
+  if (viewMode === "day") return format(date, short ? "EEE, MMM d" : "EEEE, MMM d");
+  if (short) {
+    const first = startOfWeek(date);
+    const last = addDays(first, 6);
+    return `${format(first, "MMM d")} – ${format(last, first.getMonth() === last.getMonth() ? "d" : "MMM d")}`;
+  }
+  return `Week of ${format(date, "MMM d")}`;
+}
+
 export default function CalendarView() {
   const skydark = useSkydarkDataContext();
   const [currentDate, setCurrentDate] = useState(new Date());
-  const [viewMode, setViewMode] = useState<CalendarViewMode>(() => window.matchMedia?.("(max-width: 639px)").matches ? "agenda" : "month");
+  const [viewMode, setViewMode] = useState<CalendarViewMode>(() => window.matchMedia?.(PHONE_QUERY).matches ? "agenda" : "month");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [eventModalOpen, setEventModalOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [newEventStart, setNewEventStart] = useState<Date | null>(null);
   const [draftRange, setDraftRange] = useState<DraftRange | null>(null);
+  const isPhone = useMediaQuery(PHONE_QUERY);
   const [tasksProgress, setTasksProgress] = useState(true);
   const [eventsSelectAll, setEventsSelectAll] = useState(true);
   const [memberVisibility, setMemberVisibility] = useState<Record<string, boolean>>({});
@@ -167,37 +183,40 @@ export default function CalendarView() {
 
   return (
     <div className="h-full flex flex-col min-h-0">
-      <div className="flex-shrink-0 grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-2 mb-4 sm:mb-6">
-        <h2 className="text-lg font-semibold text-skydark-text">
-          {viewMode === "month" && format(currentDate, "MMMM yyyy")}
-          {viewMode === "week" && `Week of ${format(currentDate, "MMM d")}`}
-          {viewMode === "day" && format(currentDate, "EEEE, MMM d")}
-          {viewMode === "agenda" && `Week of ${format(currentDate, "MMM d")}`}
+      {/* One bar on phones (the two button groups use display: contents so their buttons line up with
+          the title; order puts them as: < title > Today | view filter). From sm up: title, controls, options. */}
+      <div className="flex-shrink-0 flex items-center gap-0.5 mb-2 sm:mb-6 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:gap-2">
+        <h2 className="order-2 min-w-0 truncate text-base sm:text-lg font-semibold text-skydark-text sm:order-none">
+          {calendarTitle(viewMode, currentDate, isPhone)}
         </h2>
-        <div className="flex items-center justify-center gap-1">
-          <button className="btn-icon w-12 h-12" aria-label="Previous" onClick={goPrev}>
+        <div className="contents sm:flex sm:items-center sm:justify-center sm:gap-1">
+          <button className="order-1 btn-icon w-9 h-9 sm:w-12 sm:h-12 sm:order-none" aria-label="Previous" onClick={goPrev}>
             <ChevronIcon direction="left" />
           </button>
-          <button className="btn-ghost min-w-[11rem] gap-1.5" onClick={goToday}>
+          <button className="order-4 btn-ghost px-2.5 sm:min-w-[11rem] gap-1.5 sm:order-none" onClick={goToday}>
             Today
           </button>
-          <button className="btn-icon w-12 h-12" aria-label="Next" onClick={goNext}>
+          <button className="order-3 btn-icon w-9 h-9 sm:w-12 sm:h-12 sm:order-none" aria-label="Next" onClick={goNext}>
             <ChevronIcon direction="right" />
           </button>
         </div>
-        <div className="flex items-center justify-end gap-1.5 flex-wrap">
-          <ViewSwitcher value={viewMode} onChange={setViewMode} />
-          <FilterDropdown
-            familyMembers={familyMembers}
-            tasksProgress={tasksProgress}
-            onTasksProgressChange={setTasksProgress}
-            eventsSelectAll={eventsSelectAll}
-            onEventsSelectAllChange={(visible) => { setEventsSelectAll(visible); setMemberVisibility(Object.fromEntries(familyMembers.map(m => [m.id, visible]))); }}
-            memberVisibility={memberVisibility}
-            onMemberVisibilityChange={(id, visible) =>
-              setMemberVisibility((prev) => ({ ...prev, [id]: visible }))
-            }
-          />
+        <div className="contents sm:flex sm:items-center sm:justify-end sm:gap-1.5 sm:flex-wrap">
+          <div className="order-5 ml-auto sm:ml-0 sm:order-none">
+            <ViewSwitcher value={viewMode} onChange={setViewMode} />
+          </div>
+          <div className="order-6 sm:order-none">
+            <FilterDropdown
+              familyMembers={familyMembers}
+              tasksProgress={tasksProgress}
+              onTasksProgressChange={setTasksProgress}
+              eventsSelectAll={eventsSelectAll}
+              onEventsSelectAllChange={(visible) => { setEventsSelectAll(visible); setMemberVisibility(Object.fromEntries(familyMembers.map(m => [m.id, visible]))); }}
+              memberVisibility={memberVisibility}
+              onMemberVisibilityChange={(id, visible) =>
+                setMemberVisibility((prev) => ({ ...prev, [id]: visible }))
+              }
+            />
+          </div>
         </div>
       </div>
       {saveError && !eventModalOpen && <p role="alert" className="p-3 mb-2 text-red-700 bg-red-50 rounded-xl">{saveError}</p>}

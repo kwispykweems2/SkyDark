@@ -120,6 +120,31 @@ describe("Multi-day events in the day view", () => {
   });
 });
 
+describe("Month view event chips", () => {
+  const ev = (n: number): CalendarEvent => ({
+    id: `e${n}`,
+    title: `Event ${n}`,
+    start_time: new Date(2026, 11, 14, 8 + n, 0).toISOString(),
+  });
+
+  it("are compact on phones and exempt from the 44px touch minimum", () => {
+    render(<MonthView currentDate={day} events={[ev(1)]} familyMembers={[]} />);
+    const chip = screen.getByTitle("Event 1");
+    // Without this marker the global (pointer: coarse) rule makes every button at least 44px tall.
+    expect(chip.hasAttribute("data-calendar-event")).toBe(true);
+    expect(chip.className).toContain("px-1");
+    expect(chip.className).toContain("py-0");
+    expect(chip.className).toContain("sm:px-2");
+  });
+
+  it("keeps the +N more line compact too", () => {
+    render(<MonthView currentDate={day} events={[ev(1), ev(2), ev(3), ev(4)]} familyMembers={[]} />);
+    const more = screen.getByText("+1 more");
+    expect(more.hasAttribute("data-calendar-event")).toBe(true);
+    expect(more.className).toContain("py-0.5");
+  });
+});
+
 describe("Month view multi-day events", () => {
   it("shows an event on each day it covers, but not the day after it ends at midnight", () => {
     const trip: CalendarEvent = {

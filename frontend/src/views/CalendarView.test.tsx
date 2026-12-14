@@ -75,3 +75,45 @@ describe("Calendar follows the event being added", () => {
     expect(heading()).toBe("Wednesday, Dec 16");
   });
 });
+
+describe("Calendar header on a phone", () => {
+  beforeEach(() => {
+    // A phone-width viewport: only the max-width query matches.
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(max-width: 639px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("opens on the agenda with the week as a short date range", () => {
+    render(<CalendarView />);
+    expect(heading()).toBe("Dec 13 – 19");
+  });
+
+  it("names the week with both months when it spans two", () => {
+    vi.setSystemTime(new Date(2026, 11, 27, 9, 0)); // Sunday, Dec 27: the week runs to Jan 2
+    render(<CalendarView />);
+    expect(heading()).toBe("Dec 27 – Jan 2");
+  });
+
+  it("abbreviates the month and weekday in the month and day views", () => {
+    render(<CalendarView />);
+    fireEvent.click(screen.getByRole("button", { name: "Calendar view" }));
+    fireEvent.click(screen.getByRole("option", { name: "Month" }));
+    expect(heading()).toBe("Dec 2026");
+    fireEvent.click(screen.getByRole("button", { name: "Calendar view" }));
+    fireEvent.click(screen.getByRole("option", { name: "Day" }));
+    expect(heading()).toBe("Sun, Dec 13");
+  });
+
+  it("keeps the filter button to its icon", () => {
+    render(<CalendarView />);
+    const label = screen.getByText("Filter");
+    expect(label.className).toContain("hidden");
+    expect(label.className).toContain("sm:inline");
+  });
+});

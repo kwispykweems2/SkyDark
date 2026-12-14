@@ -42,7 +42,7 @@ export default function ViewSwitcher({ value, onChange }: ViewSwitcherProps) {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className={`btn-ghost min-h-[48px] min-w-[7.5rem] gap-1.5 ${
+        className={`btn-ghost min-h-[44px] sm:min-h-[48px] min-w-0 sm:min-w-[7.5rem] px-2.5 sm:px-3.5 gap-1.5 ${
           open ? "bg-skydark-accent-bg text-skydark-accent hover:bg-skydark-accent-bg" : ""
         }`}
         aria-haspopup="listbox"
