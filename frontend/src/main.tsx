@@ -8,6 +8,10 @@ import { ViewportSimulatorProvider } from "./contexts/ViewportSimulatorContext";
 import ErrorBoundary from "./components/Common/ErrorBoundary";
 import App from "./App";
 import "./index.css";
+import { watchSafeAreaInsets } from "./lib/safeArea";
+
+// Inside Home Assistant on Android, pick up the system bar sizes HA reports (see lib/safeArea.ts).
+watchSafeAreaInsets();
 
 const rootEl = document.getElementById("root");
 if (!rootEl) {

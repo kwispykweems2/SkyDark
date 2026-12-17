@@ -247,7 +247,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
       <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
         <Header />
         <main
-          className={`flex-1 p-3 sm:p-6 min-h-0 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-6 ${
+          className={`flex-1 p-3 sm:p-6 min-h-0 pb-[calc(6rem+var(--sk-safe-bottom))] md:pb-6 ${
             isCalendar ? "overflow-hidden" : "overflow-auto"
           }`}
         >

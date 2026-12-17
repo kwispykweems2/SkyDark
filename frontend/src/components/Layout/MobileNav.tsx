@@ -16,7 +16,7 @@ export default function MobileNav({
   const visibilityClass = forceVisible ? "flex" : "flex md:hidden";
   const bottomPositionClass =
     position === "bottom"
-      ? "fixed bottom-0 left-0 right-0 z-40 pb-[calc(0.5rem+env(safe-area-inset-bottom))] shadow-[0_-6px_16px_rgba(0,0,0,0.08)]"
+      ? "fixed bottom-0 left-0 right-0 z-40 pb-[calc(0.5rem+var(--sk-safe-bottom))] shadow-[0_-6px_16px_rgba(0,0,0,0.08)]"
       : "";
 
   return (

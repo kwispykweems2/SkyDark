@@ -15,7 +15,7 @@ export default function FloatingActionButton({ items }: FloatingActionButtonProp
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="fixed z-30 flex flex-col-reverse items-end gap-2 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] right-4 md:bottom-8 md:right-8">
+    <div className="fixed z-30 flex flex-col-reverse items-end gap-2 bottom-[calc(5.25rem+var(--sk-safe-bottom))] right-4 md:bottom-8 md:right-8">
       <AnimatePresence>
         {open &&
           items.map((item, i) => (

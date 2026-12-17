@@ -192,7 +192,7 @@ export default function Modal({ open, onClose, title, children, variant = "cente
                   <div className="w-11 flex justify-end">{rightAction ?? null}</div>
                 )}
               </div>
-              <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-auto overscroll-contain flex-1 min-h-0">{children}</div>
+              <div className="p-4 pb-[max(1rem,var(--sk-safe-bottom))] overflow-auto overscroll-contain flex-1 min-h-0">{children}</div>
             </motion.div>
           </div>
         </>
