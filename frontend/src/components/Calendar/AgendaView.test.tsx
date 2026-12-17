@@ -51,7 +51,7 @@ describe("Agenda assignee colors", () => {
   });
 
   it("uses the first assignee's color under the stripes for a row with several assignees", () => {
-    // The stripes are an SVG data URL, which jsdom's CSS parser drops, so only the solid color under them is visible here;
+    // jsdom's CSS parser doesn't keep the gradient, so only the solid color under the stripes is visible here;
     // the stripe style itself is covered in EventBlockText.test.tsx.
     render(<AgendaView currentDate={start} familyMembers={members} events={[ev("e1", "Dinner", at(14, 18), at(14, 19), { calendar_id: ["navy", "pastel"] })]} />);
     expect(row("Dinner").style.backgroundColor).toBe(rgb("#1E3A8A"));

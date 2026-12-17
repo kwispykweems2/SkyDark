@@ -96,13 +96,22 @@ describe("event background", () => {
     expect(borderColor).toBeTruthy();
   });
 
-  it("is a stripe of every assignee's color for several, over the first one's color", () => {
+  it("is fixed-width stripes of every assignee's color for several, over the first one's color", () => {
     for (const ids of [["a", "b"], ["a", "b", "c"]]) {
       const { style } = getEventColorStyle(ids, members);
       expect(style.backgroundColor).toBe(members.find((m) => m.id === ids[0])!.color); // shown under the stripes
-      const image = decodeURIComponent(String(style.backgroundImage));
-      expect(image).toContain("url(");
+      const image = String(style.backgroundImage);
+      expect(image).toContain("repeating-linear-gradient(-45deg");
       for (const id of ids) expect(image).toContain(members.find((m) => m.id === id)!.color);
     }
+  });
+
+  it("stripes don't depend on the size of the event, so wide rows show every color too", () => {
+    // The stripes used to be an image sized to cover the element, so a very wide row only showed its first color.
+    const { style } = getEventColorStyle(["a", "b", "c"], members);
+    expect(style.backgroundSize).toBeUndefined();
+    expect(String(style.backgroundImage)).toBe(
+      "repeating-linear-gradient(-45deg, #1E3A8A 0px 14px, #FFF4D4 14px 28px, #D4FFD4 28px 42px)"
+    );
   });
 });

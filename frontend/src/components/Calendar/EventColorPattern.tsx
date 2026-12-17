@@ -31,33 +31,16 @@ export function getEventProfileColors(
   return colors;
 }
 
-/**
- * Build SVG data URL for diagonal stripe pattern (-45deg).
- * stripes: array of hex colors, equal-width bands.
- */
-function buildDiagonalPatternDataUrl(colors: string[]): string {
-  const n = colors.length;
-  const w = 100;
-  const bandWidth = w / n;
-  const rects = colors
-    .map(
-      (c, i) =>
-        `<rect x="${i * bandWidth}" y="0" width="${bandWidth + 1}" height="200" fill="${c}"/>`
-    )
-    .join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="200" viewBox="0 0 100 200">
-  <defs>
-    <pattern id="d" patternUnits="userSpaceOnUse" width="100" height="200" patternTransform="rotate(-45 0 0)">
-      ${rects}
-    </pattern>
-  </defs>
-  <rect width="100" height="200" fill="url(#d)"/>
-</svg>`;
-  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-}
+/** Width of each color's stripe, px. Fixed, so wide and narrow events get the same stripes (just more or fewer of them). */
+const STRIPE_WIDTH = 14;
 
-/** Building and URL-encoding the SVG is costly and the same few colour combos repeat on every render. */
-const patternCache = new Map<string, string>();
+/** Diagonal stripes (-45deg) cycling through `colors`, repeating at a fixed size whatever the element's size. */
+function buildStripes(colors: string[]): string {
+  const stops = colors
+    .map((c, i) => `${c} ${i * STRIPE_WIDTH}px ${(i + 1) * STRIPE_WIDTH}px`)
+    .join(", ");
+  return `repeating-linear-gradient(-45deg, ${stops})`;
+}
 
 export interface EventColorStyleResult {
   style: React.CSSProperties;
@@ -67,7 +50,7 @@ export interface EventColorStyleResult {
 /**
  * Returns style (and border color) for an event based on assigned profiles.
  * Single profile: solid backgroundColor.
- * Multiple profiles: diagonal stripe pattern via backgroundImage.
+ * Multiple profiles: fixed-width diagonal stripes of every color via backgroundImage.
  */
 export function getEventColorStyle(
   profileIds: string[],
@@ -82,16 +65,9 @@ export function getEventColorStyle(
     };
   }
 
-  const cacheKey = colors.join(",");
-  let dataUrl = patternCache.get(cacheKey);
-  if (!dataUrl) {
-    dataUrl = buildDiagonalPatternDataUrl(colors);
-    patternCache.set(cacheKey, dataUrl);
-  }
   return {
     style: {
-      backgroundImage: dataUrl,
-      backgroundSize: "cover",
+      backgroundImage: buildStripes(colors),
       backgroundColor: colors[0],
     },
     borderColor: colors[0],
