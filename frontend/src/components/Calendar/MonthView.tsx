@@ -63,7 +63,7 @@ export default function MonthView({
     // is never shorter than its tallest day needs (at least 100px) and the grid scrolls if they
     // don't all fit.
     <div
-      className="grid grid-cols-7 gap-px bg-gray-200 rounded-lg overflow-auto flex-1 min-h-0"
+      className="grid grid-cols-7 gap-px bg-gray-200 rounded-lg overflow-auto flex-1 min-h-0 pb-[calc(4.5rem+var(--sk-safe-bottom))] md:pb-0"
       style={{ gridTemplateRows: `auto repeat(${days.length / 7}, 1fr)` }}
     >
       {weekDays.map((wd) => (
@@ -85,7 +85,7 @@ export default function MonthView({
             key={d.toISOString()}
             onClick={() => onDateClick?.(d)}
             {...(draftRange && rangeCoversDay(draftRange, d) ? { "data-draft-highlight": true } : {})}
-            className={`min-w-0 min-h-[100px] p-0.5 sm:p-1 flex flex-col cursor-pointer ${
+            className={`min-w-0 min-h-[72px] sm:min-h-[100px] p-0.5 sm:p-1 flex flex-col cursor-pointer ${
               draftRange && rangeCoversDay(draftRange, d)
                 ? "bg-skydark-accent/15 ring-2 ring-inset ring-skydark-accent"
                 : "bg-skydark-bg active:bg-gray-100"

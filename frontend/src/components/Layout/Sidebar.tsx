@@ -59,7 +59,7 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
     const primary = navItems.filter(({ path }) => ["/calendar", "/tasks", "/lists", "/meals"].includes(path));
     return (
       <>
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-white pt-1 pb-[calc(0.25rem+var(--sk-safe-bottom))] grid grid-cols-5" aria-label="Mobile navigation">
+        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-skydark-bg pt-1 pb-[calc(0.25rem+var(--sk-safe-bottom))] grid grid-cols-5" aria-label="Mobile navigation">
           {primary.map(({ path, label, Icon }) => (
             <NavLink key={path} to={path} className={({ isActive }) => `min-h-[56px] min-w-0 flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${isActive ? "text-skydark-accent bg-skydark-accent-bg" : "text-skydark-text-secondary"}`}>
               <Icon /><span>{label}</span>
