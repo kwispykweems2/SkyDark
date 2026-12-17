@@ -11,6 +11,7 @@ import { useAppContext } from "../contexts/AppContext";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import PinPrompt from "../components/Common/PinPrompt";
 import ChevronIcon from "../components/Common/ChevronIcon";
+import AgendaView from "../components/Calendar/AgendaView";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { viewForTappedDate, WIDE_SCREEN_QUERY } from "../components/Calendar/calendarScrollUtils";
 import type { DraftRange } from "../components/Calendar/draftRange";
@@ -29,7 +30,8 @@ function calendarTitle(viewMode: CalendarViewMode, date: Date, short: boolean): 
   if (viewMode === "month") return format(date, short ? "MMM yyyy" : "MMMM yyyy");
   if (viewMode === "day") return format(date, short ? "EEE, MMM d" : "EEEE, MMM d");
   if (short) {
-    const first = startOfWeek(date);
+    // The agenda lists seven days from the current date; the week view shows the week that contains it.
+    const first = viewMode === "agenda" ? date : startOfWeek(date);
     const last = addDays(first, 6);
     return `${format(first, "MMM d")} – ${format(last, first.getMonth() === last.getMonth() ? "d" : "MMM d")}`;
   }
@@ -225,23 +227,16 @@ export default function CalendarView() {
       </div>
       {saveError && !eventModalOpen && <p role="alert" className="p-3 mb-2 text-red-700 bg-red-50 rounded-xl">{saveError}</p>}
       {viewMode === "agenda" && (
-        <div className="overflow-auto min-h-0 space-y-4 pb-20">
-          {Array.from({ length: 7 }, (_, i) => addDays(currentDate, i)).map(day => {
-            const key = format(day, "yyyy-MM-dd");
-            const dayEvents = filteredEvents.filter(e => {
-              const start = e.all_day ? e.start_time.slice(0, 10) : format(new Date(e.start_time), "yyyy-MM-dd");
-              const end = e.end_time ? (e.all_day ? e.end_time.slice(0, 10) : format(new Date(e.end_time), "yyyy-MM-dd")) : start;
-              return key >= start && key <= end;
-            }).sort((a,b) => a.start_time.localeCompare(b.start_time));
-            return <section key={key} aria-label={format(day, "EEEE, MMMM d")}>
-              <h3 className="text-sm font-semibold mb-2">{format(day, "EEEE, MMM d")}</h3>
-              {dayEvents.length ? dayEvents.map(event => <button key={event.id} onClick={() => { setSaveError(null); setSelectedEvent(event); setEventModalOpen(true); }} className="w-full min-h-[64px] p-3 mb-2 bg-white border border-gray-200 rounded-xl text-left flex gap-3 items-center">
-                <span className="text-xs text-skydark-text-secondary w-16 shrink-0">{event.all_day ? "All day" : format(new Date(event.start_time), "h:mm a")}</span>
-                <span className="min-w-0 font-medium break-words">{event.title}</span>
-              </button>) : <p className="text-sm text-skydark-text-secondary p-3 bg-white rounded-xl">No events</p>}
-            </section>;
-          })}
-        </div>
+        <AgendaView
+          currentDate={currentDate}
+          events={filteredEvents}
+          familyMembers={familyMembers}
+          onEventClick={(event) => {
+            setSaveError(null);
+            setSelectedEvent(event);
+            setEventModalOpen(true);
+          }}
+        />
       )}
       {viewMode === "month" && (
         <MonthView

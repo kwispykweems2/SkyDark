@@ -94,6 +94,20 @@ describe("Calendar header on a phone", () => {
     expect(heading()).toBe("Dec 13 – 19");
   });
 
+  it("starts the agenda's date range at the current date, since the agenda lists seven days from it", () => {
+    vi.setSystemTime(new Date(2026, 11, 16, 9, 0)); // Wednesday, Dec 16
+    render(<CalendarView />);
+    expect(heading()).toBe("Dec 16 – 22");
+  });
+
+  it("starts the week view's range on Sunday", () => {
+    vi.setSystemTime(new Date(2026, 11, 16, 9, 0)); // Wednesday, Dec 16
+    render(<CalendarView />);
+    fireEvent.click(screen.getByRole("button", { name: "Calendar view" }));
+    fireEvent.click(screen.getByRole("option", { name: "Week" }));
+    expect(heading()).toBe("Dec 13 – 19");
+  });
+
   it("names the week with both months when it spans two", () => {
     vi.setSystemTime(new Date(2026, 11, 27, 9, 0)); // Sunday, Dec 27: the week runs to Jan 2
     render(<CalendarView />);

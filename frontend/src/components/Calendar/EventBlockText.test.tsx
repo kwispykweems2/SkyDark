@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import EventBlockText, { rowsThatFit } from "./EventBlockText";
-import { getEventTextStyle } from "./EventColorPattern";
+import { getEventColorStyle, getEventTextStyle } from "./EventColorPattern";
 import { DARK_TEXT, LIGHT_TEXT } from "../../lib/colors";
 import type { CalendarEvent, FamilyMember } from "../../types/calendar";
 
@@ -80,5 +80,29 @@ describe("event text color", () => {
     const style = getEventTextStyle(["navy", "pastel"], members);
     expect(style.color).toBe(DARK_TEXT);
     expect(style.backgroundColor).toBeTruthy();
+  });
+});
+
+describe("event background", () => {
+  const members: FamilyMember[] = [
+    { id: "a", name: "A", color: "#1E3A8A" },
+    { id: "b", name: "B", color: "#FFF4D4" },
+    { id: "c", name: "C", color: "#D4FFD4" },
+  ];
+
+  it("is the assignee's solid color for one assignee", () => {
+    const { style, borderColor } = getEventColorStyle(["a"], members);
+    expect(style.backgroundColor).toBe("#1E3A8A");
+    expect(borderColor).toBeTruthy();
+  });
+
+  it("is a stripe of every assignee's color for several, over the first one's color", () => {
+    for (const ids of [["a", "b"], ["a", "b", "c"]]) {
+      const { style } = getEventColorStyle(ids, members);
+      expect(style.backgroundColor).toBe(members.find((m) => m.id === ids[0])!.color); // shown under the stripes
+      const image = decodeURIComponent(String(style.backgroundImage));
+      expect(image).toContain("url(");
+      for (const id of ids) expect(image).toContain(members.find((m) => m.id === id)!.color);
+    }
   });
 });
