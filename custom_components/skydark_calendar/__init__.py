@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from inspect import signature
 from pathlib import Path
 from typing import Any
 
@@ -131,6 +132,12 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
     version = await hass.async_add_executor_job(_version)
     if "skydark" in hass.data.get("frontend_panels", {}):
         async_remove_panel(hass, "skydark")
+    # HA otherwise pads the panel by the system bar sizes on top of its full-screen
+    # height, which makes the whole page scroll on Android. panel.js handles the
+    # insets itself. Older HA versions don't have this option.
+    extra = {}
+    if "handle_safe_area" in signature(panel_custom.async_register_panel).parameters:
+        extra["handle_safe_area"] = True
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path="skydark",
@@ -141,6 +148,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         require_admin=False,
         embed_iframe=False,
         config={"url": f"{PANEL_URL}/index.html", "title": PANEL_TITLE},
+        **extra,
     )
 
 

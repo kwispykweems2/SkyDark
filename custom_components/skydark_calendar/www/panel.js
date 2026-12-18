@@ -48,10 +48,18 @@ class SkydarkPanel extends HTMLElement {
         /* HA gives the panel element no fixed height, so height: 100% collapsed the
            iframe to its 150px default. Size to the viewport instead (HA's own title
            bar is gone, so the panel owns the full height; the narrow toolbar is inside). */
-        :host { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+        /* HA leaves the system bars to us (handle_safe_area). The bottom one is handled inside the iframe. */
+        :host {
+          display: flex; flex-direction: column; box-sizing: border-box; height: 100vh; height: 100dvh; overflow: hidden;
+          padding-top: var(--safe-area-inset-top, 0px);
+          padding-left: var(--safe-area-content-inset-left, var(--safe-area-inset-left, 0px));
+          padding-right: var(--safe-area-content-inset-right, var(--safe-area-inset-right, 0px));
+        }
+        :host([narrow]) { padding-top: 0; }
         .toolbar {
           display: none; align-items: center; box-sizing: border-box; flex-shrink: 0;
-          height: var(--header-height, 56px); padding: 0 12px 0 4px;
+          height: calc(var(--header-height, 56px) + var(--safe-area-inset-top, 0px));
+          padding: var(--safe-area-inset-top, 0px) 12px 0 4px;
           background-color: var(--app-header-background-color, var(--primary-color));
           color: var(--app-header-text-color, var(--text-primary-color, #fff));
           border-bottom: var(--app-header-border-bottom, none);
