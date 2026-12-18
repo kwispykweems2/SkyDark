@@ -42,7 +42,7 @@ try{
     await page.waitForFunction(()=>!document.querySelector('[role="dialog"]'));
     await page.getByRole('button',{name:'Breakfast Test meal',exact:true}).first().waitFor();
   }
-  if(w<768){await page.getByRole('button',{name:'More navigation'}).tap();await page.getByRole('dialog').getByRole('link',{name:'Settings'}).tap();await page.getByRole('button',{name:'Calendar',exact:true}).tap();await page.getByText('Refresh calendars',{exact:true}).waitFor();}
+  if(w<768){await page.getByRole('navigation',{name:'Mobile navigation'}).getByRole('link',{name:'Settings'}).tap();await page.getByRole('button',{name:'Calendar',exact:true}).tap();await page.getByText('Refresh calendars',{exact:true}).waitFor();}
   // Developer settings show the version from manifest.json; toggles keep their shape on touch screens.
   await page.goto('http://127.0.0.1:5173/skydark/#/settings');await page.getByRole('button',{name:'Developer',exact:true}).click();
   const manifestVersion=JSON.parse(fs.readFileSync(root+'/custom_components/skydark_calendar/manifest.json','utf8')).version;

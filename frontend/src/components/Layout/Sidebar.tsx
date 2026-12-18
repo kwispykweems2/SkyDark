@@ -1,6 +1,5 @@
-import { useState } from "react";
-import Modal from "../Common/Modal";
-import { NavLink } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   LogoIcon,
   CalendarIcon,
@@ -32,7 +31,15 @@ export const navItems = [
 ];
 
 export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
-  const [moreOpen, setMoreOpen] = useState(false);
+  const mobileNavRef = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  // Keep the current page's button visible in the scrolling mobile bar.
+  useEffect(() => {
+    if (!mobile) return;
+    const nav = mobileNavRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && active) nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+  }, [mobile, pathname]);
   // Desktop/tablet rail: icon with a short label underneath, so nothing is a guessing game.
   const nav = (
     <div className="flex flex-col items-center gap-1 w-full px-2">
@@ -56,27 +63,27 @@ export default function Sidebar({ mobile = false }: { mobile?: boolean }) {
   );
 
   if (mobile) {
-    const primary = navItems.filter(({ path }) => ["/calendar", "/tasks", "/lists", "/meals"].includes(path));
     return (
-      <>
-        <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-skydark-bg pt-1 pb-[calc(0.25rem+var(--sk-safe-bottom))] grid grid-cols-5" aria-label="Mobile navigation">
-          {primary.map(({ path, label, Icon }) => (
-            <NavLink key={path} to={path} className={({ isActive }) => `min-h-[56px] min-w-0 flex flex-col items-center justify-center gap-1 text-[11px] font-medium ${isActive ? "text-skydark-accent bg-skydark-accent-bg" : "text-skydark-text-secondary"}`}>
-              <Icon /><span>{label}</span>
-            </NavLink>
-          ))}
-          <button className="min-h-[56px] flex flex-col items-center justify-center gap-1 text-[11px] font-medium" onClick={() => setMoreOpen(true)} aria-expanded={moreOpen} aria-label="More navigation">
-            <span className="text-xl leading-6" aria-hidden>•••</span><span>More</span>
-          </button>
-        </nav>
-        <Modal open={moreOpen} onClose={() => setMoreOpen(false)} title="More">
-          <nav className="grid grid-cols-2 gap-3" aria-label="More navigation">
-            {navItems.filter(item => !primary.includes(item)).map(({ path, label, Icon }) => (
-              <NavLink key={path} to={path} onClick={() => setMoreOpen(false)} className="min-h-[80px] rounded-xl bg-skydark-bg flex flex-col items-center justify-center gap-2 font-medium"><Icon />{label}</NavLink>
-            ))}
-          </nav>
-        </Modal>
-      </>
+      <nav
+        ref={mobileNavRef}
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 border-t border-gray-200 bg-skydark-bg pt-1 pb-[calc(0.25rem+var(--sk-safe-bottom))] flex overflow-x-auto overscroll-x-contain hide-scrollbar"
+        aria-label="Mobile navigation"
+      >
+        {navItems.map(({ path, label, Icon }) => (
+          <NavLink
+            key={path}
+            to={path}
+            className={({ isActive }) =>
+              `min-h-[56px] min-w-[76px] flex-1 shrink-0 px-2 flex flex-col items-center justify-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                isActive ? "text-skydark-accent bg-skydark-accent-bg" : "text-skydark-text-secondary"
+              }`
+            }
+          >
+            <Icon />
+            <span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
     );
   }
 
