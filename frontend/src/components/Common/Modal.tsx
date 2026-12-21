@@ -126,7 +126,7 @@ export default function Modal({ open, onClose, title, children, variant = "cente
             className={
               isSlideRight
                 ? `fixed inset-0 ${layer === "top" ? "z-[70]" : "z-50"} flex justify-end pointer-events-none`
-                : `fixed inset-0 ${layer === "top" ? "z-[70]" : "z-50"} flex items-center justify-center p-4 pointer-events-none`
+                : `fixed inset-0 ${layer === "top" ? "z-[70]" : "z-50"} flex items-center justify-center p-4 pb-[var(--sk-dialog-bottom)] pointer-events-none`
             }
           >
             <motion.div
@@ -139,7 +139,7 @@ export default function Modal({ open, onClose, title, children, variant = "cente
                   ? `bg-white w-full flex flex-col h-[100dvh] overflow-hidden pointer-events-auto shadow-skydark-modal ${
                       resizable ? "transition-[max-width,border-radius] duration-300 ease-in-out" : ""
                     } ${fullWidth ? "max-w-full rounded-none" : "max-w-md sm:max-w-lg rounded-l-2xl"}`
-                  : "bg-white rounded-modal shadow-skydark-modal max-w-lg w-full max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col pointer-events-auto"
+                  : "bg-white rounded-modal shadow-skydark-modal max-w-lg w-full max-h-[calc(100dvh-1rem-var(--sk-dialog-bottom))] overflow-hidden flex flex-col pointer-events-auto"
               }
               onClick={(e) => e.stopPropagation()}
               role="dialog"
@@ -192,7 +192,9 @@ export default function Modal({ open, onClose, title, children, variant = "cente
                   <div className="w-11 flex justify-end">{rightAction ?? null}</div>
                 )}
               </div>
-              <div className="p-4 pb-[max(1rem,var(--sk-safe-bottom))] overflow-auto overscroll-contain flex-1 min-h-0">{children}</div>
+              {/* A side panel runs to the bottom of the screen, so its content keeps clear of the system bar itself;
+                  a centered dialog is already positioned above it. */}
+              <div className={`p-4 ${isSlideRight ? "pb-[var(--sk-dialog-bottom)]" : ""} overflow-auto overscroll-contain flex-1 min-h-0`}>{children}</div>
             </motion.div>
           </div>
         </>

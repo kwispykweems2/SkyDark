@@ -67,7 +67,7 @@ export default function MealCategoryModal({
 
   return (
     <Modal open={open} onClose={onClose} title={category ? "Edit category" : "Add category"} variant="slideRight">
-      <form onSubmit={submit} className="flex flex-col h-full">
+      <form onSubmit={submit} className="flex flex-col min-h-full">
         <div className="space-y-6 flex-1">
           {error && (
             <p role="alert" className="p-3 rounded-xl bg-red-50 text-red-700 text-sm">

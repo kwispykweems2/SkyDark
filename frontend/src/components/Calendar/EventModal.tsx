@@ -290,7 +290,7 @@ export default function EventModal({
           )}
         </div>
       ) : (
-      <form onSubmit={handleSubmit} className="flex flex-col h-full">
+      <form onSubmit={handleSubmit} className="flex flex-col min-h-full">
         <div className="space-y-5 flex-1">
           <div>
             <label className="block text-sm font-medium text-skydark-text mb-1.5">Title</label>

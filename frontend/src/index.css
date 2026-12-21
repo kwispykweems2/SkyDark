@@ -7,6 +7,8 @@
    instead (copied into this page by lib/safeArea.ts). Use this instead of env(safe-area-inset-bottom). */
 :root {
   --sk-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  /* Gap kept between the bottom of a dialog (or its content) and the screen edge: 1rem, or the system bar if taller. */
+  --sk-dialog-bottom: max(1rem, var(--sk-safe-bottom));
 }
 
 /* Skydark base - match reference UI */

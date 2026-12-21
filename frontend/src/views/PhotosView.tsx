@@ -172,7 +172,7 @@ export default function PhotosView() {
 
       {viewing && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center"
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center pb-[var(--sk-safe-bottom)]"
           role="dialog"
           aria-modal="true"
           aria-label="Photo viewer"

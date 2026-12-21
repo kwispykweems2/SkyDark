@@ -31,7 +31,7 @@ export default function AddProfileModal({ open, onClose, onAdd }: AddProfileModa
 
   return (
     <Modal open={open} onClose={onClose} title="Add Profile" variant="slideRight">
-      <form onSubmit={handleSubmit} className="flex flex-col h-full">
+      <form onSubmit={handleSubmit} className="flex flex-col min-h-full">
         <div className="space-y-6 flex-1">
           <div>
             <label className="block text-sm font-medium text-skydark-text mb-1.5">Name</label>
