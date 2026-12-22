@@ -1,4 +1,4 @@
-import { ReactNode, useState, useEffect, useRef } from "react";
+import { ReactNode, useState, useEffect, useRef, type CSSProperties } from "react";
 import { useLocation } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
@@ -83,25 +83,24 @@ function ScreenSaverOverlay() {
   const durationMs = settings.screensaverTransitionDurationMs ?? 800;
   const transitionType = settings.screensaverTransitionType ?? "fade";
 
-  const [index, setIndex] = useState(0);
-  const [visibleLayer, setVisibleLayer] = useState(0);
+  // Two image layers. Only the hidden layer ever gets a new photo, so nothing on screen is swapped.
+  const [deck, setDeck] = useState({ slots: [0, 1], front: 0, moving: false });
   const transitionEndRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!isIdle && !screensaverTriggered) return;
-    if (photos.length === 0) return;
+    setDeck({ slots: [0, 1], front: 0, moving: false });
+    if (photos.length <= 1) return;
     const id = setInterval(() => {
-      if (photos.length <= 1) return;
-      if (transitionType === "none") {
-        setIndex((i) => (i + 1) % photos.length);
-        return;
-      }
-      setVisibleLayer((v) => 1 - v);
+      setDeck((d) => ({ ...d, front: 1 - d.front, moving: true }));
+      // When the transition is done, load the following photo into the hidden layer.
       transitionEndRef.current = setTimeout(() => {
-        setIndex((i) => (i + 1) % photos.length);
-        setVisibleLayer((v) => 1 - v);
-        transitionEndRef.current = null;
-      }, durationMs);
+        setDeck((d) => {
+          const slots = [...d.slots];
+          slots[1 - d.front] = slots[d.front] + 1;
+          return { slots, front: d.front, moving: false };
+        });
+      }, transitionType === "none" ? 0 : durationMs);
     }, intervalMs);
     return () => {
       clearInterval(id);
@@ -109,19 +108,22 @@ function ScreenSaverOverlay() {
     };
   }, [isIdle, screensaverTriggered, photos.length, intervalMs, durationMs, transitionType]);
 
-  useEffect(() => {
-    if ((isIdle || screensaverTriggered) && photos.length > 0) {
-      setIndex(0);
-      setVisibleLayer(0);
-    }
-  }, [isIdle, screensaverTriggered]);
-
   const show = photos.length > 0 && ((isIdle && settings.screensaverEnabled) || screensaverTriggered);
-  const currentPhoto = photos[index];
-  const nextIndex = (index + 1) % photos.length;
-  const nextPhoto = photos[nextIndex];
-  const transitionStyle = { transition: `opacity ${durationMs}ms ease-in-out` };
-  const slideStyle = { transition: `transform ${durationMs}ms ease-in-out` };
+  const photoAt = (slot: number) => photos[deck.slots[slot] % photos.length];
+  const currentPhoto = photoAt(deck.front);
+
+  const layerStyle = (slot: number): CSSProperties => {
+    const isFront = deck.front === slot;
+    // A hidden layer that is not moving is repositioned instantly.
+    const duration = isFront || deck.moving ? `${durationMs}ms` : "0ms";
+    const base = { "--ss-duration": duration } as CSSProperties;
+    if (transitionType === "slide") {
+      // Incoming photo enters from the right, outgoing leaves to the left.
+      const x = isFront ? "0" : deck.moving ? "-100%" : "100%";
+      return { ...base, transitionProperty: "transform", transform: `translateX(${x})` };
+    }
+    return { ...base, transitionProperty: "opacity", opacity: isFront ? 1 : 0 };
+  };
 
   const dismiss = () => {
     if (transitionEndRef.current) clearTimeout(transitionEndRef.current);
@@ -151,68 +153,19 @@ function ScreenSaverOverlay() {
           draggable={false}
           decoding="async"
         />
-      ) : transitionType === "fade" ? (
-        <>
-          <img
-            src={currentPhoto?.url}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-            style={{ ...transitionStyle, opacity: visibleLayer === 0 ? 1 : 0 }}
-            draggable={false}
-          decoding="async"
-            aria-hidden
-          />
-          <img
-            src={nextPhoto?.url}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-            style={{ ...transitionStyle, opacity: visibleLayer === 1 ? 1 : 0 }}
-            draggable={false}
-          decoding="async"
-            aria-hidden
-          />
-          <img
-            src={visibleLayer === 0 ? currentPhoto?.url : nextPhoto?.url}
-            alt={currentPhoto?.caption || nextPhoto?.caption || "Slideshow"}
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none sr-only"
-            draggable={false}
-          decoding="async"
-          />
-        </>
       ) : (
-        <>
+        [0, 1].map((slot) => (
           <img
-            src={currentPhoto?.url}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-            style={{
-              ...slideStyle,
-              transform: visibleLayer === 0 ? "translateX(0)" : "translateX(-100%)",
-            }}
+            key={slot}
+            src={photoAt(slot)?.url}
+            alt={deck.front === slot ? photoAt(slot)?.caption || "Slideshow" : ""}
+            aria-hidden={deck.front !== slot}
+            className="screensaver-layer absolute inset-0 w-full h-full object-cover pointer-events-none"
+            style={layerStyle(slot)}
             draggable={false}
-          decoding="async"
-            aria-hidden
+            decoding="async"
           />
-          <img
-            src={nextPhoto?.url}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-            style={{
-              ...slideStyle,
-              transform: visibleLayer === 1 ? "translateX(0)" : "translateX(100%)",
-            }}
-            draggable={false}
-          decoding="async"
-            aria-hidden
-          />
-          <img
-            src={visibleLayer === 0 ? currentPhoto?.url : nextPhoto?.url}
-            alt={currentPhoto?.caption || nextPhoto?.caption || "Slideshow"}
-            className="absolute inset-0 w-full h-full object-cover pointer-events-none sr-only"
-            draggable={false}
-          decoding="async"
-          />
-        </>
+        ))
       )}
       <SleepModeTime />
       <SleepModeWeather />
