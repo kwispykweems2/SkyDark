@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MealCategory, MealRecipe } from "../../types/meals";
 import type { DragSourceProps } from "./DraggableMealCard";
+import { parseSteps } from "../../lib/mealSteps";
 
 export const OTHER_CATEGORY: MealCategory & { color: string } = { id: "", name: "Other", color: "#9CA3AF" };
 const STORAGE_HIDDEN = "skydark_meal_library_hidden";
@@ -91,7 +92,8 @@ export default function MealLibraryBoard({
   const card = (recipe: MealRecipe, color: string) => {
     const drag = dragPropsFor(recipe);
     const selected = selectedId === recipe.id;
-    const count = recipe.ingredients?.length ?? 0;
+    // Under the title: the first line of the instructions (without a typed "1." etc.).
+    const firstLine = parseSteps(recipe.instructions)[0];
     return (
       <div
         key={recipe.id}
@@ -106,8 +108,8 @@ export default function MealLibraryBoard({
         style={{ ...drag.style, borderLeft: `4px solid ${color}`, opacity: draggingId === recipe.id ? 0.5 : 1 }}
       >
         <span className="block font-medium text-skydark-text leading-snug break-words">{recipe.name}</span>
-        <span className="block text-xs text-skydark-text-secondary mt-0.5">
-          {count ? `${count} ingredient${count === 1 ? "" : "s"}` : "No ingredients yet"}
+        <span className="block text-xs text-skydark-text-secondary mt-0.5 line-clamp-2 break-words">
+          {firstLine ?? "No instructions yet"}
         </span>
       </div>
     );
