@@ -1186,13 +1186,15 @@ class SkydarkDatabase:
         meal_recipe_id: str | None = None,
         instructions: str | None = None,
         save_to_library: bool = False,
+        category_id: str | None = None,
     ) -> str:
         """Plan a meal.
 
         With ``meal_recipe_id`` the meal links to that library meal (details
         are read from the library). With ``save_to_library`` a new library
-        meal is created from the details and the planned meal links to it.
-        Otherwise a one-off meal with its own details is stored.
+        meal is created from the details (in ``category_id``, if given) and
+        the planned meal links to it. Otherwise a one-off meal with its own
+        details is stored.
         """
         id_ = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
@@ -1201,6 +1203,8 @@ class SkydarkDatabase:
                 meal_recipe_id = self._insert_recipe(
                     conn, name, self._norm_ingredients(ingredients), instructions
                 )
+                if category_id:
+                    conn.execute("UPDATE meal_recipes SET category_id = ? WHERE id = ?", (category_id, meal_recipe_id))
             if meal_recipe_id and self._recipes_by_id(conn, {meal_recipe_id}):
                 conn.execute(
                     "INSERT INTO meals (id, name, recipe_url, ingredients, meal_date, meal_type, created_at, meal_recipe_id, instructions, is_custom) VALUES (?, '', ?, NULL, ?, ?, ?, ?, NULL, 0)",
@@ -1224,12 +1228,19 @@ class SkydarkDatabase:
         ingredients: str | list | None = None,
         recipe_url: str | None = None,
         instructions: str | None = None,
+        save_to_library: bool = False,
+        category_id: str | None = None,
     ) -> None:
         """Update a planned meal.
 
         For a meal tied to a library meal, new details are compared with the
         library: identical details keep (or restore) the link, different
         details make the day a custom version.
+
+        With ``save_to_library`` a one-off meal (not linked to the library)
+        becomes a new library meal made from its details (in ``category_id``,
+        if given) and the day links to it. It does nothing for a meal that is
+        already in the library.
         """
         with self._connection() as conn:
             row = conn.execute("SELECT * FROM meals WHERE id = ?", (meal_id,)).fetchone()
@@ -1252,6 +1263,24 @@ class SkydarkDatabase:
             recipe_id = row.get("meal_recipe_id")
             recipe = self._recipes_by_id(conn, {recipe_id}).get(recipe_id) if recipe_id else None
             touching_details = name is not None or ingredients is not None or instructions is not None
+
+            if save_to_library and recipe is None:
+                current = self._meal_details(row)
+                new_name = (name if name is not None else current["name"]).strip() or current["name"]
+                if new_name:
+                    new_recipe_id = self._insert_recipe(
+                        conn,
+                        new_name,
+                        self._norm_ingredients(ingredients if ingredients is not None else current["ingredients"]),
+                        instructions if instructions is not None else current["instructions"],
+                    )
+                    if category_id:
+                        conn.execute(
+                            "UPDATE meal_recipes SET category_id = ? WHERE id = ?", (category_id, new_recipe_id)
+                        )
+                    conn.execute("UPDATE meals SET meal_recipe_id = ? WHERE id = ?", (new_recipe_id, meal_id))
+                    self._store_meal_as_linked(conn, meal_id)
+                    return
 
             if recipe is None:
                 if recipe_id:

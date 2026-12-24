@@ -17,6 +17,7 @@ import type { MealSlot, MealRecipe, MealIngredient } from "../types/meals";
 import type { SaveMealPayload, PlannedMealsAction, RecipeUsage } from "../components/Meals/MealModal";
 import type { SkydarkMeal, SkydarkMealRecipe } from "../lib/skyDarkApi";
 import { mealTimeLabel, resolveMealTimes } from "../lib/mealTimes";
+import { addMealArgs, updateMealArgs } from "../lib/mealSave";
 
 const DAYS = 7;
 /** Day columns visible at once in the planner grid; the grid scrolls continuously through the days. */
@@ -253,11 +254,6 @@ export default function MealsView() {
   const doSaveMeal = async (data: SaveMealPayload) => {
     setError(null);
     const conn = skydark?.data?.connection;
-    const ingredients = data.ingredients.map((i) => ({
-      name: i.name,
-      quantity: i.quantity ?? "",
-      unit: i.unit ?? "",
-    }));
     const recipeId = editSlot?.recipeId;
 
     if (conn) {
@@ -274,21 +270,9 @@ export default function MealsView() {
               instructions: data.libraryUpdate.instructions ?? "",
             });
           }
-          await serviceUpdateMeal(conn, {
-            meal_id: data.slotId,
-            name: data.name,
-            ingredients,
-            instructions: data.instructions ?? "",
-          });
+          await serviceUpdateMeal(conn, updateMealArgs(data.slotId, data, recipeId));
         } else if (slotForModal) {
-          await serviceAddMeal(conn, {
-            name: data.name,
-            meal_date: slotForModal.date,
-            meal_type: slotForModal.mealType,
-            ingredients,
-            instructions: data.instructions,
-            save_to_library: data.saveToLibrary,
-          });
+          await serviceAddMeal(conn, addMealArgs(slotForModal, data));
         }
         await skydark?.refetch();
       } catch (err) {
@@ -310,10 +294,18 @@ export default function MealsView() {
       }
       const day = { name: data.name, ingredients: data.ingredients, instructions: data.instructions };
       const isCustom = !!lib && detailsDiffer(day, lib);
+      // A one-off meal saved to the library becomes a new library meal and the day links to it.
+      const promotedId = data.saveToLibrary && !recipeId ? `recipe-${Date.now()}` : undefined;
+      if (promotedId) {
+        setLocalRecipes((prev) => [
+          ...prev,
+          { id: promotedId, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions, categoryId: data.newCategoryId },
+        ]);
+      }
       setLocalMeals((prev) =>
         prev.map((m) =>
           m.id === data.slotId
-            ? { ...m, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions, isCustom }
+            ? { ...m, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions, isCustom, recipeId: promotedId ?? m.recipeId }
             : m
         )
       );
@@ -325,7 +317,7 @@ export default function MealsView() {
         { id, date: slotForModal.date, mealType: slotForModal.mealType, name: data.name, ingredients: data.ingredients.length ? data.ingredients : undefined, imageUrl: data.imageUrl, instructions: data.instructions, recipeId: newRecipeId, isCustom: false },
       ]);
       if (data.saveToLibrary) {
-        setLocalRecipes((prev) => [...prev, { id: newRecipeId!, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions }]);
+        setLocalRecipes((prev) => [...prev, { id: newRecipeId!, name: data.name, ingredients: data.ingredients, imageUrl: data.imageUrl, instructions: data.instructions, categoryId: data.newCategoryId }]);
       }
     }
     setModalOpen(false);

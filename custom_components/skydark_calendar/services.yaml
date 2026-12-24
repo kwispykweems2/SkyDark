@@ -462,6 +462,11 @@ add_meal:
       default: false
       selector:
         boolean:
+    category_id:
+      name: Category ID
+      description: Category for the new library meal (only used with Save to library)
+      selector:
+        text:
 
 update_meal:
   name: Update meal
@@ -490,6 +495,17 @@ update_meal:
       selector:
         text:
           multiline: true
+    save_to_library:
+      name: Save to library
+      description: Turn a one-off meal into a new library meal made from its details and link the planned meal to it
+      default: false
+      selector:
+        boolean:
+    category_id:
+      name: Category ID
+      description: Category for the new library meal (only used with Save to library)
+      selector:
+        text:
 
 delete_meal:
   name: Delete meal

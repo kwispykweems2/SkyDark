@@ -56,6 +56,70 @@ const expand = async () => {
   await screen.findByRole("heading", { name: "Ingredients" });
 };
 
+describe("MealModal saving to the library", () => {
+  const twoCategories = [
+    { id: "dinner", name: "Dinner", color: "#336699" },
+    { id: "soup", name: "Soup", color: "#118844" },
+  ];
+  const addProps = { editSlot: null, slotForModal: { date: "2026-12-09", mealType: "Dinner" }, categories: twoCategories };
+  const saveBox = () => screen.getByRole("checkbox", { name: "Save to meal library" }) as HTMLInputElement;
+
+  it("Add Meal saves to the library by default and lets you pick a category", async () => {
+    const { onSave } = renderModal(addProps);
+    fireEvent.click(screen.getByRole("button", { name: "+ New Meal" }));
+    expect(saveBox().checked).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText("e.g. Spaghetti Bolognese"), { target: { value: "Minestrone" } });
+    fireEvent.click(screen.getByRole("button", { name: "Soup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0]).toMatchObject({ name: "Minestrone", saveToLibrary: true, newCategoryId: "soup" });
+  });
+
+  it("Add Meal: unticking the box removes the category choice and keeps the meal out of the library", () => {
+    const { onSave } = renderModal(addProps);
+    fireEvent.click(screen.getByRole("button", { name: "+ New Meal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Soup" }));
+    fireEvent.click(saveBox());
+    expect(screen.queryByRole("button", { name: "Soup" })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText("e.g. Spaghetti Bolognese"), { target: { value: "Leftovers" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    const payload = onSave.mock.calls[0][0];
+    expect(payload.saveToLibrary).toBe(false);
+    expect(payload.newCategoryId).toBeUndefined();
+  });
+
+  it("Add Meal starts with the box ticked again each time it opens", () => {
+    renderModal(addProps);
+    fireEvent.click(screen.getByRole("button", { name: "+ New Meal" }));
+    fireEvent.click(saveBox());
+    expect(saveBox().checked).toBe(false);
+    cleanup();
+    renderModal(addProps);
+    fireEvent.click(screen.getByRole("button", { name: "+ New Meal" }));
+    expect(saveBox().checked).toBe(true);
+  });
+
+  it("editing a meal that is not in the library can add it to the library, with a category", () => {
+    const oneOff: MealSlot = { id: "s2", date: "2026-12-09", mealType: "Lunch", name: "Leftover chili", ingredients: [{ name: "Beans", quantity: "1", unit: "can" }] };
+    const { onSave } = renderModal({ editSlot: oneOff, categories: twoCategories });
+    fireEvent.click(screen.getByRole("button", { name: "Edit meal" }));
+    expect(saveBox().checked).toBe(false); // off by default when editing
+    expect(screen.queryByRole("button", { name: "Soup" })).toBeNull();
+    fireEvent.click(saveBox());
+    fireEvent.click(screen.getByRole("button", { name: "Soup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(onSave.mock.calls[0][0]).toMatchObject({ slotId: "s2", saveToLibrary: true, newCategoryId: "soup" });
+  });
+
+  it("a meal already in the library keeps its category picker and has no 'save to library' box", () => {
+    renderModal({ categories: twoCategories });
+    fireEvent.click(screen.getByRole("button", { name: "Edit meal" }));
+    expect(screen.getByRole("button", { name: "Soup" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Save to meal library" })).toBeNull();
+  });
+});
+
 describe("MealModal meal-time names", () => {
   it("shows the renamed meal time in the subtitle", () => {
     renderModal({

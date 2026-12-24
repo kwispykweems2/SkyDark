@@ -317,6 +317,8 @@ ADD_MEAL_SCHEMA = vol.Schema(
         vol.Optional("meal_recipe_id"): cv.string,
         vol.Optional("instructions"): vol.Any(None, cv.string),
         vol.Optional("save_to_library", default=False): cv.boolean,
+        # Category for the new library meal (only used with save_to_library).
+        vol.Optional("category_id"): vol.Any(None, cv.string),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -331,6 +333,9 @@ UPDATE_MEAL_SCHEMA = vol.Schema(
         vol.Optional("ingredients"): vol.Any(cv.string, list),
         vol.Optional("meal_recipe_id"): cv.string,
         vol.Optional("instructions"): vol.Any(None, cv.string),
+        # Turn a one-off meal into a new library meal and link the day to it.
+        vol.Optional("save_to_library", default=False): cv.boolean,
+        vol.Optional("category_id"): vol.Any(None, cv.string),
     },
     extra=vol.PREVENT_EXTRA,
 )
@@ -715,12 +720,13 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             meal_recipe_id=call.data.get("meal_recipe_id"),
             instructions=call.data.get("instructions"),
             save_to_library=call.data.get("save_to_library", False),
+            category_id=call.data.get("category_id"),
         )
 
     async def update_meal(call: ServiceCall) -> None:
         db = _get_db(hass)
         kwargs: dict[str, Any] = {}
-        for key in ("name", "meal_date", "meal_type", "recipe_url", "meal_recipe_id", "instructions"):
+        for key in ("name", "meal_date", "meal_type", "recipe_url", "meal_recipe_id", "instructions", "save_to_library", "category_id"):
             if key in call.data:
                 kwargs[key] = call.data[key]
         if "ingredients" in call.data:

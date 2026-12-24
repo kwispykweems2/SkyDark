@@ -29,6 +29,8 @@ export type SaveMealPayload = {
   slotId?: string;
   /** Set only when the library meal's category was changed: [recipe id, category id or ""]. */
   categoryChange?: { recipeId: string; categoryId: string };
+  /** Category chosen for a meal that is being added to the library (not one already in it). */
+  newCategoryId?: string;
 };
 
 export type RecipeUsage = {
@@ -224,7 +226,7 @@ export default function MealModal({
         setIngredients([{ ...emptyIngredient }]);
         setInstructions("");
         setImageUrl(undefined);
-        setSaveToLibrary(false);
+        setSaveToLibrary(true); // a new meal goes into the library unless unticked
         setUpdateLibrary(false);
       }
     }
@@ -317,6 +319,7 @@ export default function MealModal({
         categoryRecipe && categoryId !== originalCategoryId
           ? { recipeId: categoryRecipe.id, categoryId }
           : undefined,
+      newCategoryId: !categoryRecipe && saveToLibrary && categoryId ? categoryId : undefined,
     };
     if (isViewRecipe && viewRecipe && onUpdateRecipe) {
       onUpdateRecipe(viewRecipe.id, payload);
@@ -362,6 +365,8 @@ export default function MealModal({
   const showSearchAndResults = !deleteTarget && !isEdit && !isViewRecipe && slotForModal && !showAddForm;
   const showView = !deleteTarget && isEdit && viewMode;
   const showViewRecipe = !deleteTarget && isViewRecipe && viewRecipe && viewRecipeViewMode;
+  /** A meal that is not in the library yet, so ticking "Save to meal library" would add it. */
+  const addingToLibrary = !isViewRecipe && !(isEdit && editSlot?.recipeId);
   const showForm = !deleteTarget && ((isEdit && !viewMode) || showAddForm || (isViewRecipe && !viewRecipeViewMode));
   // The side panel can grow to full width everywhere except the "pick a meal" search list.
   const canExpand = !!deleteTarget || showView || showViewRecipe || showForm;
@@ -817,7 +822,7 @@ export default function MealModal({
               />
               {libRecipe && libraryLinkLine("name", nameDiff, <>Library: “{libRecipe.name}”.</>)}
             </div>
-            {categoryRecipe && categories.length > 0 && (
+            {categories.length > 0 && (categoryRecipe || (addingToLibrary && saveToLibrary)) && (
               <div>
                 <span className="block text-sm font-medium text-skydark-text mb-1">Category</span>
                 <div className="flex flex-wrap gap-2">

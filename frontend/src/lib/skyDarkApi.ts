@@ -446,6 +446,8 @@ export async function serviceAddMeal(
     instructions?: string;
     /** Create a library meal from these details and link the planned meal to it. */
     save_to_library?: boolean;
+    /** Category for the new library meal (with save_to_library). */
+    category_id?: string;
   }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "add_meal", data);
@@ -462,6 +464,10 @@ export async function serviceUpdateMeal(
     meal_recipe_id?: string;
     recipe_url?: string;
     instructions?: string;
+    /** Turn a one-off meal into a new library meal and link the day to it. */
+    save_to_library?: boolean;
+    /** Category for the new library meal (with save_to_library). */
+    category_id?: string;
   }
 ): Promise<unknown> {
   return callService(conn, DOMAIN, "update_meal", data);
