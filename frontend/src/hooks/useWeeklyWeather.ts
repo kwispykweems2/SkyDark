@@ -10,7 +10,9 @@ export interface WeeklyDay {
 }
 
 /** Map condition to a short display icon (emoji for no extra deps). */
-export function getWeatherIcon(condition: WeeklyDay["condition"]): string {
+export function getWeatherIcon(condition: WeeklyDay["condition"], night = false): string {
+  if (night && condition === "sunny") return "🌙";
+  if (night && condition === "partly-cloudy") return "🌙☁️";
   switch (condition) {
     case "sunny":
       return "☀️";
@@ -30,7 +32,7 @@ export function getWeatherIcon(condition: WeeklyDay["condition"]): string {
 /** Map HA condition to our condition type. */
 function mapCondition(ha: string | undefined): WeeklyDay["condition"] {
   const c = (ha ?? "").toLowerCase();
-  if (c.includes("rain") || c.includes("drizzle") || c.includes("thunder")) return "rain";
+  if (c.includes("rain") || c.includes("pouring") || c.includes("lightning") || c.includes("drizzle") || c.includes("thunder")) return "rain";
   if (c.includes("snow")) return "snow";
   if (c.includes("cloud") && !c.includes("partly")) return "cloudy";
   if (c.includes("partly") || (c.includes("clear") && c.includes("cloud"))) return "partly-cloudy";
@@ -87,6 +89,34 @@ function forecastFromHA(forecast: Array<{ datetime?: string; temperature?: numbe
     });
   }
   return result.length > 0 ? result : null;
+}
+
+/** True while Home Assistant reports the sun below the horizon. */
+export function useIsNight(): boolean {
+  const conn = useSkydarkDataContext()?.data?.connection;
+  const [night, setNight] = useState(false);
+
+  useEffect(() => {
+    if (!conn || typeof conn.subscribeMessage !== "function") return;
+    let disposed = false;
+    let unsub: (() => void) | undefined;
+    conn
+      .subscribeMessage<{ result?: unknown }>(
+        (msg) => setNight(String(msg.result).toLowerCase() === "true"),
+        { type: "render_template", template: "{{ is_state('sun.sun', 'below_horizon') }}" }
+      )
+      .then((u) => {
+        if (disposed) void u();
+        else unsub = u;
+      })
+      .catch(() => setNight(false));
+    return () => {
+      disposed = true;
+      unsub?.();
+    };
+  }, [conn]);
+
+  return night;
 }
 
 export function useWeeklyWeather(): WeeklyDay[] {

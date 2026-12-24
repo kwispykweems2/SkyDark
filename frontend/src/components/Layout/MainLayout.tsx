@@ -6,7 +6,7 @@ import { useAppContext } from "../../contexts/AppContext";
 import { usePhotosContext } from "../../contexts/PhotosContext";
 import { useIdleDetection } from "../../hooks/useIdleDetection";
 import { useMinuteClock } from "../../hooks/useMinuteClock";
-import { useWeeklyWeather, getWeatherIcon } from "../../hooks/useWeeklyWeather";
+import { useWeeklyWeather, useIsNight, getWeatherIcon } from "../../hooks/useWeeklyWeather";
 
 function SleepModeTime() {
   const { settings } = useAppContext();
@@ -30,6 +30,7 @@ function SleepModeTime() {
 
 function SleepModeWeather() {
   const { settings } = useAppContext();
+  const isNight = useIsNight();
   const week = useWeeklyWeather();
   const scale = settings.screensaverWeatherDisplayScale ?? 50;
   const transformScale =
@@ -54,7 +55,7 @@ function SleepModeWeather() {
           >
             <span className="text-xs font-medium opacity-90">{day.dayLabel}</span>
             <span className="text-lg" aria-hidden>
-              {getWeatherIcon(day.condition)}
+              {getWeatherIcon(day.condition, isNight && day.dayLabel === "Today")}
             </span>
             <span className="text-sm font-medium">
               {day.tempMin}° / {day.tempMax}°

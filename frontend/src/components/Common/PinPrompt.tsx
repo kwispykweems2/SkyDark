@@ -2,7 +2,7 @@
  * Modal PIN entry with numeric keypad (0-9). Used for redeeming rewards and protected actions.
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface PinPromptProps {
@@ -23,6 +23,9 @@ interface PinPromptProps {
 
 const DIGITS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "⌫"];
 
+/** A repeat of the same key sooner than this is a touchscreen double-fire, not a second tap. */
+const REPEAT_GUARD_MS = 150;
+
 export default function PinPrompt({
   open,
   onClose,
@@ -37,6 +40,7 @@ export default function PinPrompt({
   const [error, setError] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [emptySubmitCount, setEmptySubmitCount] = useState(0);
+  const lastTap = useRef({ key: "", time: -Infinity });
 
   useEffect(() => {
     if (open) {
@@ -70,6 +74,13 @@ export default function PinPrompt({
       setError("");
       setEmptySubmitCount(0);
     }
+  };
+
+  const handleTap = (d: string, time: number) => {
+    const last = lastTap.current;
+    lastTap.current = { key: d, time };
+    if (d === last.key && time - last.time < REPEAT_GUARD_MS) return;
+    handleDigit(d);
   };
 
   const handleSubmit = async () => {
@@ -143,7 +154,7 @@ export default function PinPrompt({
                     <button
                       key={d}
                       type="button"
-                      onClick={() => handleDigit(d)}
+                      onClick={(e) => handleTap(d, e.timeStamp)}
                       disabled={verifying}
                       className={`
                         h-14 rounded-xl text-xl font-medium transition-colors

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAppContext } from "../../contexts/AppContext";
 import PinPrompt from "../Common/PinPrompt";
 import { useMinuteClock } from "../../hooks/useMinuteClock";
-import { useWeeklyWeather, getWeatherIcon } from "../../hooks/useWeeklyWeather";
+import { useWeeklyWeather, useIsNight, getWeatherIcon } from "../../hooks/useWeeklyWeather";
 
 interface HeaderProps {
   weatherEntity?: string;
@@ -33,6 +33,7 @@ export default function Header({
   const [showUnlockPrompt, setShowUnlockPrompt] = useState(false);
   const { settings, isLocked, unlockApp, setIsLocked } = useAppContext();
   const familyName = settings.familyName?.trim() || "My Family";
+  const isNight = useIsNight();
   const week = useWeeklyWeather();
   const todayWeather = week[0];
 
@@ -48,7 +49,7 @@ export default function Header({
         <span className="text-sm sm:text-base text-skydark-text-secondary shrink-0">{time}</span>
         {todayWeather && (
           <span className="text-sm sm:text-base text-skydark-text-secondary shrink-0 hidden sm:inline-flex items-center gap-1">
-            <span aria-hidden>{getWeatherIcon(todayWeather.condition)}</span>
+            <span aria-hidden>{getWeatherIcon(todayWeather.condition, isNight)}</span>
             {Math.round(todayWeather.tempMax)}°
           </span>
         )}
