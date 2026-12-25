@@ -38,6 +38,8 @@ function SleepModeWeather() {
       ? 0.7 + (scale / 50) * 0.3
       : 1 + ((scale - 50) / 50) * 1;
 
+  if (week.length === 0) return null;
+
   return (
     <div
       className="absolute bottom-4 left-1/2 px-4 py-3 rounded-2xl bg-black/50 text-white pointer-events-none"
@@ -58,10 +60,10 @@ function SleepModeWeather() {
               {getWeatherIcon(day.condition, isNight && day.dayLabel === "Today")}
             </span>
             <span className="text-sm font-medium">
-              {day.tempMin}° / {day.tempMax}°
+              {[day.tempMin, day.tempMax].filter((t) => t !== null).map((t) => `${t}°`).join(" / ")}
             </span>
             <span className="text-xs opacity-80">
-              {day.precipitation}%
+              {day.precipitation !== null ? `${day.precipitation}%` : ""}
             </span>
           </div>
         ))}

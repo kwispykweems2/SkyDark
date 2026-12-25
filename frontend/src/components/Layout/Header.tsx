@@ -50,7 +50,7 @@ export default function Header({
         {todayWeather && (
           <span className="text-sm sm:text-base text-skydark-text-secondary shrink-0 hidden sm:inline-flex items-center gap-1">
             <span aria-hidden>{getWeatherIcon(todayWeather.condition, isNight)}</span>
-            {Math.round(todayWeather.tempMax)}°
+            {todayWeather.tempMax ?? todayWeather.tempMin}°
           </span>
         )}
       </div>

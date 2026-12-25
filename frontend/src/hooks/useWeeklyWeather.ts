@@ -1,11 +1,11 @@
-import { useMemo, useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 
 export interface WeeklyDay {
   dayLabel: string;
-  tempMin: number;
-  tempMax: number;
-  precipitation: number;
+  tempMin: number | null;
+  tempMax: number | null;
+  precipitation: number | null;
   condition: "sunny" | "cloudy" | "rain" | "snow" | "partly-cloudy";
 }
 
@@ -33,62 +33,71 @@ export function getWeatherIcon(condition: WeeklyDay["condition"], night = false)
 function mapCondition(ha: string | undefined): WeeklyDay["condition"] {
   const c = (ha ?? "").toLowerCase();
   if (c.includes("rain") || c.includes("pouring") || c.includes("lightning") || c.includes("drizzle") || c.includes("thunder")) return "rain";
-  if (c.includes("snow")) return "snow";
-  if (c.includes("cloud") && !c.includes("partly")) return "cloudy";
+  if (c.includes("snow") || c.includes("hail")) return "snow";
+  if (c.includes("fog") || (c.includes("cloud") && !c.includes("partly"))) return "cloudy";
   if (c.includes("partly") || (c.includes("clear") && c.includes("cloud"))) return "partly-cloudy";
   return "sunny";
 }
 
-/** Mock 7-day forecast when no HA weather entity. */
-function buildMockWeeklyForecast(): WeeklyDay[] {
-  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const today = new Date();
-  const conditions: WeeklyDay["condition"][] = [
-    "sunny",
-    "partly-cloudy",
-    "cloudy",
-    "rain",
-    "snow",
-    "partly-cloudy",
-    "sunny",
-  ];
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() + i);
-    const dayOfWeek = d.getDay();
-    const isToday = i === 0;
-    return {
-      dayLabel: isToday ? "Today" : dayNames[dayOfWeek],
-      tempMin: 38 + (i % 5) * 2,
-      tempMax: 58 + (i % 4) * 3,
-      precipitation: [0, 10, 30, 60, 0, 20, 5][i % 7],
-      condition: conditions[i % conditions.length],
-    };
-  });
+export interface HAForecast {
+  datetime?: string;
+  is_daytime?: boolean;
+  temperature?: number;
+  templow?: number;
+  condition?: string;
+  precipitation_probability?: number | null;
 }
 
-/** Build WeeklyDay[] from HA weather entity forecast attribute. */
-function forecastFromHA(forecast: Array<{ datetime?: string; temperature?: number; templow?: number; condition?: string; precipitation?: number; precipitation_probability?: number }> | undefined): WeeklyDay[] | null {
-  if (!Array.isArray(forecast) || forecast.length === 0) return null;
-  const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const today = new Date();
-  const result: WeeklyDay[] = [];
-  for (let i = 0; i < 7 && i < forecast.length; i++) {
-    const f = forecast[i];
-    const d = i === 0 ? today : new Date(today);
-    if (i > 0) d.setDate(d.getDate() + i);
-    const isToday = i === 0;
-    const temp = typeof f.temperature === "number" ? f.temperature : 50;
-    const low = typeof f.templow === "number" ? f.templow : temp - 5;
-    result.push({
-      dayLabel: isToday ? "Today" : dayNames[d.getDay()],
-      tempMin: low,
-      tempMax: temp,
-      precipitation: typeof f.precipitation_probability === "number" ? f.precipitation_probability : typeof f.precipitation === "number" ? f.precipitation : 0,
-      condition: mapCondition(f.condition),
+export type ForecastType = "daily" | "twice_daily";
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const num = (v: unknown): number | null => (typeof v === "number" ? Math.round(v) : null);
+
+const dayLabel = (d: Date, now: Date): string =>
+  d.toDateString() === now.toDateString() ? "Today" : DAY_NAMES[d.getDay()];
+
+/** Build WeeklyDay[] from a HA forecast. Values HA does not provide stay null. */
+export function forecastFromHA(forecast: HAForecast[], type: ForecastType, now = new Date()): WeeklyDay[] {
+  if (type === "daily") {
+    return forecast.slice(0, 7).map((f, i) => {
+      const d = new Date(now);
+      d.setDate(d.getDate() + i);
+      return {
+        dayLabel: dayLabel(d, now),
+        tempMin: num(f.templow),
+        tempMax: num(f.temperature),
+        precipitation: num(f.precipitation_probability),
+        condition: mapCondition(f.condition),
+      };
     });
   }
-  return result.length > 0 ? result : null;
+
+  // twice_daily (e.g. NWS): merge the day and night periods of each date.
+  const days = new Map<string, WeeklyDay>();
+  for (const f of forecast) {
+    if (!f.datetime) continue;
+    const d = new Date(f.datetime);
+    const key = d.toDateString();
+    const day: WeeklyDay = days.get(key) ?? {
+      dayLabel: dayLabel(d, now),
+      tempMin: null,
+      tempMax: null,
+      precipitation: null,
+      condition: mapCondition(f.condition),
+    };
+    if (f.is_daytime === false) {
+      // A later night period (tonight) replaces an early-morning "overnight" one.
+      day.tempMin = num(f.temperature);
+    } else {
+      day.tempMax = num(f.temperature);
+      day.condition = mapCondition(f.condition);
+    }
+    const chance = num(f.precipitation_probability);
+    if (chance !== null) day.precipitation = Math.max(day.precipitation ?? 0, chance);
+    days.set(key, day);
+  }
+  return [...days.values()].slice(0, 7);
 }
 
 /** True while Home Assistant reports the sun below the horizon. */
@@ -119,47 +128,45 @@ export function useIsNight(): boolean {
   return night;
 }
 
+/** Forecast for the configured weather entity; empty when there is none. */
 export function useWeeklyWeather(): WeeklyDay[] {
   const skydark = useSkydarkDataContext();
-  const [haForecast, setHaForecast] = useState<WeeklyDay[] | null>(null);
+  const [week, setWeek] = useState<WeeklyDay[]>([]);
 
   useEffect(() => {
+    setWeek([]);
     const conn = skydark?.data?.connection;
     const entityId = skydark?.data?.config?.weather_entity;
-    if (!conn || !entityId || typeof entityId !== "string" || typeof conn.subscribeMessage !== "function") {
-      setHaForecast(null);
-      return;
-    }
-    // Subscribe to this one entity's daily forecast only. (The previous subscribeEntities() call
-    // delivered every state change of every Home Assistant entity to this hook, re-rendering the
-    // header constantly, and HA no longer exposes `forecast` as an entity attribute.)
+    if (!conn || !entityId || typeof entityId !== "string" || typeof conn.subscribeMessage !== "function") return;
+
     let disposed = false;
     let unsub: (() => void) | undefined;
     let lastKey = "";
-    conn
-      .subscribeMessage<{ forecast?: unknown }>(
+    const subscribe = (type: ForecastType) =>
+      conn.subscribeMessage<{ forecast?: HAForecast[] | null }>(
         (msg) => {
-          const parsed = forecastFromHA(Array.isArray(msg.forecast) ? (msg.forecast as never) : undefined);
+          const parsed = forecastFromHA(Array.isArray(msg.forecast) ? msg.forecast : [], type);
           const key = JSON.stringify(parsed);
           if (key === lastKey) return;
           lastKey = key;
-          setHaForecast(parsed);
+          setWeek(parsed);
         },
-        { type: "weather/subscribe_forecast", forecast_type: "daily", entity_id: entityId }
-      )
+        { type: "weather/subscribe_forecast", forecast_type: type, entity_id: entityId }
+      );
+
+    // Not every integration offers "daily"; HA rejects it, so fall back (NWS is twice_daily).
+    subscribe("daily")
+      .catch(() => subscribe("twice_daily"))
       .then((u) => {
         if (disposed) void u();
         else unsub = u;
       })
-      .catch(() => setHaForecast(null));
+      .catch((err) => console.warn("SkyDark: no forecast for", entityId, err));
     return () => {
       disposed = true;
       unsub?.();
     };
   }, [skydark?.data?.connection, skydark?.data?.config?.weather_entity]);
 
-  return useMemo(() => {
-    if (haForecast && haForecast.length > 0) return haForecast;
-    return buildMockWeeklyForecast();
-  }, [haForecast]);
+  return week;
 }
