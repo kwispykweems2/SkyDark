@@ -20,6 +20,7 @@ import {
 import CalendarSyncSettings from "../components/Settings/CalendarSyncSettings";
 import MealCategorySettings from "../components/Settings/MealCategorySettings";
 import MealTimeSettings from "../components/Settings/MealTimeSettings";
+import NumberStepper from "../components/Common/NumberStepper";
 import { useViewportSimulator } from "../contexts/ViewportSimulatorContext";
 import { VIEWPORT_PRESETS } from "../lib/viewportPresets";
 import { avatarStyle } from "../lib/colors";
@@ -373,16 +374,13 @@ export default function SettingsView() {
                   {settings.autoRelockEnabled && (
                     <div className="py-2">
                       <label className="block text-sm font-medium text-skydark-text mb-1.5">Inactivity timeout (minutes)</label>
-                      <input
-                        type="number"
+                      <NumberStepper
+                        aria-label="Inactivity timeout"
+                        value={settings.autoRelockMinutes}
                         min={1}
                         max={60}
-                        value={settings.autoRelockMinutes}
-                        onChange={(e) => {
-                          const n = parseInt(e.target.value, 10);
-                          if (!Number.isNaN(n) && n >= 1 && n <= 60) setSettings({ autoRelockMinutes: n });
-                        }}
-                        className="input-skydark w-24 py-2"
+                        unit="min"
+                        onChange={(n) => setSettings({ autoRelockMinutes: n })}
                       />
                     </div>
                   )}
@@ -489,18 +487,13 @@ export default function SettingsView() {
               {settings.screensaverEnabled && (
               <div className="py-3">
                 <label className="block text-sm font-medium text-skydark-text mb-1.5">Start after (minutes of inactivity)</label>
-                <input
-                  type="number"
+                <NumberStepper
+                  aria-label="Start after"
+                  value={settings.screensaverIdleMinutes}
                   min={1}
                   max={120}
-                  value={settings.screensaverIdleMinutes}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(n) && n >= 1 && n <= 120) {
-                      setSettings({ screensaverIdleMinutes: n });
-                    }
-                  }}
-                  className="input-skydark max-w-[120px]"
+                  unit="min"
+                  onChange={(n) => setSettings({ screensaverIdleMinutes: n })}
                 />
               </div>
               )}
@@ -551,44 +544,36 @@ export default function SettingsView() {
                     <option value="seconds">Seconds</option>
                     <option value="minutes">Minutes</option>
                   </select>
-                  <input
-                    type="number"
-                    min={settings.screensaverSlideshowIntervalUnit === "minutes" ? 1 : 3}
-                    max={settings.screensaverSlideshowIntervalUnit === "minutes" ? 10 : 60}
+                  <NumberStepper
+                    aria-label="Time between photos"
                     value={
                       settings.screensaverSlideshowIntervalUnit === "minutes"
                         ? (settings.screensaverSlideshowIntervalMinutes ?? 1)
                         : (settings.screensaverSlideshowIntervalSeconds ?? 5)
                     }
-                    onChange={(e) => {
-                      const n = parseInt(e.target.value, 10);
-                      const isMinutes = settings.screensaverSlideshowIntervalUnit === "minutes";
-                      if (isMinutes && !Number.isNaN(n) && n >= 1 && n <= 10) {
-                        setSettings({ screensaverSlideshowIntervalMinutes: n });
-                      } else if (!isMinutes && !Number.isNaN(n) && n >= 3 && n <= 60) {
-                        setSettings({ screensaverSlideshowIntervalSeconds: n });
-                      }
-                    }}
-                    className="input-skydark max-w-[100px]"
-                    aria-label="Time between photos"
+                    min={settings.screensaverSlideshowIntervalUnit === "minutes" ? 1 : 3}
+                    max={settings.screensaverSlideshowIntervalUnit === "minutes" ? 10 : 60}
+                    unit={settings.screensaverSlideshowIntervalUnit === "minutes" ? "min" : "sec"}
+                    onChange={(n) =>
+                      setSettings(
+                        settings.screensaverSlideshowIntervalUnit === "minutes"
+                          ? { screensaverSlideshowIntervalMinutes: n }
+                          : { screensaverSlideshowIntervalSeconds: n }
+                      )
+                    }
                   />
                 </div>
               </div>
               <div className="py-3">
                 <label className="block text-sm font-medium text-skydark-text mb-1.5">Transition duration (ms)</label>
-                <input
-                  type="number"
+                <NumberStepper
+                  aria-label="Transition duration"
+                  value={settings.screensaverTransitionDurationMs}
                   min={200}
                   max={2000}
                   step={100}
-                  value={settings.screensaverTransitionDurationMs}
-                  onChange={(e) => {
-                    const n = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(n) && n >= 200 && n <= 2000) {
-                      setSettings({ screensaverTransitionDurationMs: n });
-                    }
-                  }}
-                  className="input-skydark max-w-[120px]"
+                  unit="ms"
+                  onChange={(n) => setSettings({ screensaverTransitionDurationMs: n })}
                 />
               </div>
               <div className="py-3">
