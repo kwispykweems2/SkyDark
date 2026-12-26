@@ -5,9 +5,17 @@ import { useEffect, useRef } from "react";
  * current value, no typing and no tiny native spinner. Press and hold a button to keep
  * stepping (it speeds up after a moment), so wide ranges like 1–120 are quick to cross.
  * Keyboard: arrow keys, Home/End and Page Up/Down work on the value.
+ *
+ * A tap is exactly one step, and it is the button's click that makes it (so mouse, touch,
+ * keyboard and assistive tech all behave the same). Pointer events are used only to notice
+ * a long press and repeat; once a press has turned into a hold, the click that follows the
+ * release is swallowed so it doesn't add one more step.
  */
 
-const HOLD_DELAY_MS = 400;
+/** A press must last this long before it counts as a hold rather than a (possibly slow) tap. */
+const HOLD_DELAY_MS = 500;
+/** Two clicks on the buttons closer together than this are one tap that was reported twice. */
+const DUPLICATE_CLICK_MS = 60;
 const REPEAT_MS = 90;
 /** After this many repeats the step is multiplied, to cross long ranges quickly. */
 const ACCELERATE_AFTER = 18;
@@ -65,6 +73,10 @@ export default function NumberStepper({
 
   const holdTimer = useRef<number | undefined>(undefined);
   const repeatTimer = useRef<number | undefined>(undefined);
+  /** The current press has turned into a hold, so its closing click must not step. */
+  const heldRef = useRef(false);
+  const lastClickAt = useRef(0);
+  const forgetHoldTimer = useRef<number | undefined>(undefined);
 
   const stop = () => {
     window.clearTimeout(holdTimer.current);
@@ -72,7 +84,26 @@ export default function NumberStepper({
     holdTimer.current = undefined;
     repeatTimer.current = undefined;
   };
-  useEffect(() => stop, []);
+  useEffect(
+    () => () => {
+      stop();
+      window.clearTimeout(forgetHoldTimer.current);
+    },
+    []
+  );
+
+  /**
+   * The press ended. Touch screens report pointerleave right after pointerup and before the
+   * click, so "this was a hold" is forgotten a moment later rather than here, leaving the
+   * click time to arrive and be swallowed.
+   */
+  const release = () => {
+    stop();
+    window.clearTimeout(forgetHoldTimer.current);
+    forgetHoldTimer.current = window.setTimeout(() => {
+      heldRef.current = false;
+    }, 300);
+  };
 
   /** Move by `amount` (clamped). Returns false when already at the limit. */
   const move = (amount: number) => {
@@ -85,8 +116,15 @@ export default function NumberStepper({
 
   const startHold = (direction: 1 | -1) => {
     stop();
-    if (!move(direction * step)) return;
+    heldRef.current = false;
     holdTimer.current = window.setTimeout(() => {
+      // Still pressed after the delay: this is a hold. The press has not stepped yet (a tap
+      // steps on its click), so step now, then repeat.
+      heldRef.current = true;
+      if (!move(direction * step)) {
+        stop();
+        return;
+      }
       let repeats = 0;
       repeatTimer.current = window.setInterval(() => {
         repeats += 1;
@@ -100,19 +138,29 @@ export default function NumberStepper({
     type: "button" as const,
     className: BUTTON_CLASS,
     disabled: disabled || (direction === 1 ? value >= max : value <= min),
-    // Mouse and touch step on press (and repeat while held); a click with no pointer
-    // behind it (detail 0) is the keyboard activating the button.
     onPointerDown: (e: React.PointerEvent) => {
       if (disabled || e.button > 0) return;
       startHold(direction);
     },
-    onPointerUp: stop,
-    onPointerLeave: stop,
-    onPointerCancel: stop,
-    onBlur: stop,
+    onPointerUp: release,
+    onPointerLeave: release,
+    onPointerCancel: release,
+    onBlur: () => {
+      stop();
+      heldRef.current = false;
+    },
     onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-    onClick: (e: React.MouseEvent) => {
-      if (!disabled && e.detail === 0) move(direction * step);
+    onClick: () => {
+      if (disabled) return;
+      if (heldRef.current) {
+        // The release of a hold; the hold already stepped.
+        heldRef.current = false;
+        return;
+      }
+      const now = Date.now();
+      if (now - lastClickAt.current < DUPLICATE_CLICK_MS) return;
+      lastClickAt.current = now;
+      move(direction * step);
     },
   });
 

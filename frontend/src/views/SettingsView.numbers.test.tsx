@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { AppProvider } from "../contexts/AppContext";
@@ -6,8 +6,14 @@ import { PhotosProvider } from "../contexts/PhotosContext";
 import { ViewportSimulatorProvider } from "../contexts/ViewportSimulatorContext";
 import SettingsView from "./SettingsView";
 
-beforeEach(() => localStorage.clear());
-afterEach(cleanup);
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers({ toFake: ["Date"] });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function openDisplaySettings() {
   render(
@@ -27,10 +33,13 @@ function openDisplaySettings() {
 
 const spin = (name: string) => screen.getByRole("spinbutton", { name });
 const value = (name: string) => Number(spin(name).getAttribute("aria-valuenow"));
+/** A real tap: press, release, then the browser's click (with time passing between taps). */
 const tap = (name: string) => {
   const b = screen.getByRole("button", { name });
   fireEvent.pointerDown(b);
   fireEvent.pointerUp(b);
+  fireEvent.click(b, { detail: 0 });
+  vi.setSystemTime(Date.now() + 200);
 };
 
 describe("Settings number pickers", () => {
