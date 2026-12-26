@@ -77,7 +77,8 @@ function ScreenSaverOverlay() {
   const { photos } = usePhotosContext();
   const { isIdle, reset } = useIdleDetection(
     settings.screensaverIdleMinutes,
-    settings.screensaverEnabled
+    settings.screensaverEnabled,
+    photos.length > 0
   );
   const intervalMs =
     (settings.screensaverSlideshowIntervalUnit ?? "seconds") === "minutes"
