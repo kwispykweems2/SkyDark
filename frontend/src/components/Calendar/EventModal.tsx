@@ -102,7 +102,7 @@ export default function EventModal({
       setStartTime(startValue);
       setEndTime(endValue);
       setAllDay(false);
-      setSelectedProfileIds(familyMembers.map((m) => m.id));
+      setSelectedProfileIds([]); // no default assignee: it has to be chosen
       setDescription("");
       setLocation("");
       setSelectedPushTargets(null);
@@ -150,6 +150,10 @@ export default function EventModal({
     if (saving) return;
     if (!title.trim() || !startTime || (endTime && (allDay ? endTime.slice(0,10) < startTime.slice(0,10) : new Date(endTime) <= new Date(startTime)))) {
       setValidationError("Enter a title, a start date, and an end time after the start."); return;
+    }
+    if (selectedProfileIds.length === 0) {
+      setValidationError("Choose at least one profile for this event.");
+      return;
     }
     const allIds = pushCalendars.map((cal) => cal.entity_id);
     const chosen = selectedPushTargets ?? allIds;
@@ -209,6 +213,8 @@ export default function EventModal({
   };
 
   const isView = mode === "view";
+  // An event needs at least one assignee before it can be saved.
+  const hasAssignee = selectedProfileIds.length > 0;
   const assignedMembers = selectedProfileIds
     .map((id) => familyMembers.find((m) => m.id === id))
     .filter(Boolean) as FamilyMember[];
@@ -377,6 +383,7 @@ export default function EventModal({
                     key={m.id}
                     type="button"
                     onClick={() => toggleProfile(m.id)}
+                    aria-pressed={selected}
                     className={`flex flex-col items-center gap-1 p-1.5 rounded-xl ${selected ? "bg-skydark-accent-bg ring-2 ring-skydark-accent" : "hover:bg-gray-50"}`}
                   >
                     <div
@@ -401,6 +408,11 @@ export default function EventModal({
                 <span className="text-xs font-medium">Add</span>
               </button>
             </div>
+            {!hasAssignee && (
+              <p id="event-assignee-hint" className="mt-2 text-xs text-skydark-text-secondary">
+                Choose at least one profile to {event ? "save" : "add"} this event.
+              </p>
+            )}
           </div>
 
           <div>
@@ -463,7 +475,8 @@ export default function EventModal({
           )}
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !hasAssignee}
+            aria-describedby={hasAssignee ? undefined : "event-assignee-hint"}
             className="btn-primary w-full"
           >
             {saving ? "Saving…" : event ? "Save" : "Add"}
