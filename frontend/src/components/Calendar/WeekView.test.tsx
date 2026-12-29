@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import WeekView from "./WeekView";
-import type { CalendarEvent } from "../../types/calendar";
+import type { CalendarEvent, FamilyMember } from "../../types/calendar";
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 afterEach(cleanup);
@@ -106,5 +106,30 @@ describe("Multi-day events in the week view", () => {
     };
     render(<WeekView currentDate={monday} events={[retreat]} familyMembers={[]} />);
     expect(screen.getAllByText("Retreat")).toHaveLength(3);
+  });
+});
+
+describe("Week view all-day chips with striped colors", () => {
+  const members: FamilyMember[] = [
+    { id: "navy", name: "Navy", color: "#1E3A8A" },
+    { id: "pastel", name: "Pastel", color: "#FFF4D4" },
+  ];
+  const retreat = (ids: string[]): CalendarEvent => ({
+    id: "e2",
+    title: "Retreat",
+    all_day: true,
+    start_time: new Date(2026, 11, 14).toISOString(),
+    end_time: new Date(2026, 11, 14, 23, 59, 59).toISOString(),
+    calendar_id: ids,
+  });
+
+  it("backs the text with a light chip when the stripes mix light and dark colors", () => {
+    render(<WeekView currentDate={monday} events={[retreat(["navy", "pastel"])]} familyMembers={members} />);
+    expect(screen.getByText("Retreat").style.backgroundColor).toContain("255, 255, 255");
+  });
+
+  it("keeps a single-color chip's text plain", () => {
+    render(<WeekView currentDate={monday} events={[retreat(["navy"])]} familyMembers={members} />);
+    expect(screen.getByText("Retreat").style.backgroundColor).toBe("");
   });
 });

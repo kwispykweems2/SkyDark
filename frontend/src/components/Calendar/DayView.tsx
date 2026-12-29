@@ -166,6 +166,8 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
             normalizeCalendarIds(event.calendar_id),
             familyMembers
           );
+          // Includes the light backing behind the text when striped colors make a single text color unreadable.
+          const textStyle = getEventTextStyle(normalizeCalendarIds(event.calendar_id), familyMembers);
           return (
             <button
               key={event.id}
@@ -175,11 +177,11 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
               className="text-left text-xs px-2 py-1.5 rounded font-medium w-full truncate"
               style={{
                 ...colorStyle,
-                color: getEventTextStyle(normalizeCalendarIds(event.calendar_id), familyMembers).color,
+                color: textStyle.color,
                 borderLeft: `3px solid ${borderColor}`,
               }}
             >
-              {event.title}
+              <span className="inline-block max-w-full truncate align-top" style={textStyle}>{event.title}</span>
             </button>
           );
         })}

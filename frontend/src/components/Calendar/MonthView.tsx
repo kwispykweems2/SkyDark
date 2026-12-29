@@ -105,6 +105,8 @@ export default function MonthView({
               {visibleEvents.map((ev) => {
                 const profileIds = normalizeCalendarIds(ev.calendar_id);
                 const { style: colorStyle, borderColor } = getEventColorStyle(profileIds, familyMembers);
+                // Includes the light backing behind the text when striped colors make a single text color unreadable.
+                const textStyle = getEventTextStyle(profileIds, familyMembers);
                 return (
                   <button
                     key={ev.id}
@@ -117,12 +119,12 @@ export default function MonthView({
                     className="w-full text-left rounded-sm overflow-hidden min-h-[20px] sm:min-h-[24px] flex items-center px-1 py-0 sm:px-2 sm:py-1 text-xs leading-tight font-medium truncate transition-shadow hover:shadow-sm"
                     style={{
                       ...colorStyle,
-                      color: getEventTextStyle(profileIds, familyMembers).color,
+                      color: textStyle.color,
                       borderLeft: `3px solid ${borderColor}`,
                     }}
                     title={ev.title}
                   >
-                    <span className="block truncate">{ev.title}</span>
+                    <span className="min-w-0 truncate" style={textStyle}>{ev.title}</span>
                   </button>
                 );
               })}

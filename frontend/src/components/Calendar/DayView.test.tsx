@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import DayView from "./DayView";
 import MonthView from "./MonthView";
-import type { CalendarEvent } from "../../types/calendar";
+import type { CalendarEvent, FamilyMember } from "../../types/calendar";
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 afterEach(cleanup);
@@ -117,6 +117,50 @@ describe("Multi-day events in the day view", () => {
     }
     render(<DayView currentDate={new Date(2026, 11, 17)} events={[retreat]} familyMembers={[]} />);
     expect(screen.queryByText("Retreat")).toBeNull();
+  });
+});
+
+/** Members whose colors need different text colors (white on navy, dark on pastel), plus two that agree. */
+const stripeMembers: FamilyMember[] = [
+  { id: "navy", name: "Navy", color: "#1E3A8A" },
+  { id: "pastel", name: "Pastel", color: "#FFF4D4" },
+  { id: "forest", name: "Forest", color: "#064E3B" },
+];
+const backing = (el: HTMLElement) => el.style.backgroundColor;
+
+describe("Striped events keep their text readable in every view", () => {
+  const dinner = (ids: string[]): CalendarEvent => ({
+    id: "e1",
+    title: "Dinner",
+    start_time: new Date(2026, 11, 14, 18, 0).toISOString(),
+    end_time: new Date(2026, 11, 14, 19, 0).toISOString(),
+    calendar_id: ids,
+  });
+  const retreat = (ids: string[]): CalendarEvent => ({
+    id: "e2",
+    title: "Retreat",
+    all_day: true,
+    start_time: new Date(2026, 11, 14).toISOString(),
+    end_time: new Date(2026, 11, 14, 23, 59, 59).toISOString(),
+    calendar_id: ids,
+  });
+
+  it("puts a light backing behind the text of a month chip when the stripes mix light and dark colors", () => {
+    render(<MonthView currentDate={day} events={[dinner(["navy", "pastel"])]} familyMembers={stripeMembers} />);
+    expect(backing(screen.getByText("Dinner"))).toContain("255, 255, 255");
+  });
+
+  it("leaves the month chip text plain when one text color reads on every stripe, or there is one color", () => {
+    const { unmount } = render(<MonthView currentDate={day} events={[dinner(["navy", "forest"])]} familyMembers={stripeMembers} />);
+    expect(backing(screen.getByText("Dinner"))).toBe("");
+    unmount();
+    render(<MonthView currentDate={day} events={[dinner(["navy"])]} familyMembers={stripeMembers} />);
+    expect(backing(screen.getByText("Dinner"))).toBe("");
+  });
+
+  it("does the same for an all-day event in the day view", () => {
+    render(<DayView currentDate={day} events={[retreat(["navy", "pastel"])]} familyMembers={stripeMembers} />);
+    expect(backing(screen.getByText("Retreat"))).toContain("255, 255, 255");
   });
 });
 
