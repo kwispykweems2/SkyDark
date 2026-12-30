@@ -3,7 +3,7 @@ import { format, parseISO, isSameDay, differenceInMinutes, startOfDay } from "da
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
-import EventBlockText from "./EventBlockText";
+import EventBlockText, { minBlockHeight } from "./EventBlockText";
 import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import {
@@ -19,13 +19,12 @@ import {
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const DEFAULT_VIEWPORT_PX = 240;
-const MIN_EVENT_HEIGHT = 28;
 
-function getEventPosition(segment: EventDaySegment, day: Date, pixelsPerHour: number, dayHeight: number) {
+function getEventPosition(segment: EventDaySegment, day: Date, pixelsPerHour: number, dayHeight: number, minHeight: number) {
   const top = (differenceInMinutes(segment.start, startOfDay(day)) / 60) * pixelsPerHour;
   const durationMinutes = Math.max(differenceInMinutes(segment.end, segment.start), 30);
   // An event running past midnight stops at the bottom of the day.
-  const height = Math.min(Math.max((durationMinutes / 60) * pixelsPerHour, MIN_EVENT_HEIGHT), dayHeight - top);
+  const height = Math.min(Math.max((durationMinutes / 60) * pixelsPerHour, minHeight), dayHeight - top);
   return { top, height };
 }
 
@@ -258,7 +257,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
             {/* Events */}
             {timedEvents.map((event) => {
               const segment = eventSegmentForDay(event, currentDate)!;
-              const { top, height } = getEventPosition(segment, currentDate, pixelsPerHour, fullDayHeight);
+              const { top, height } = getEventPosition(segment, currentDate, pixelsPerHour, fullDayHeight, minBlockHeight(compact));
               const { style: colorStyle, borderColor } = getEventColorStyle(
                 normalizeCalendarIds(event.calendar_id),
                 familyMembers

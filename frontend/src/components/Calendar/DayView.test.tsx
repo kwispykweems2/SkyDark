@@ -348,3 +348,39 @@ describe("Day view event text on a phone", () => {
     expect(screen.getByText("Dentist").className).toContain("text-sm");
   });
 });
+
+describe("Day view short events on a phone", () => {
+  // 10:00 - 10:15 is a quarter hour: much shorter than the two lines of text it needs.
+  const quarterHour: CalendarEvent = {
+    id: "e8",
+    title: "Haircut",
+    start_time: new Date(2026, 11, 14, 10, 0).toISOString(),
+    end_time: new Date(2026, 11, 14, 10, 15).toISOString(),
+  };
+  const setPhone = (isPhone: boolean) => {
+    window.matchMedia = ((query: string) => ({
+      matches: isPhone && query === "(max-width: 639px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("are drawn tall enough for the title and the time on separate lines", () => {
+    setPhone(true);
+    const { container } = render(<DayView currentDate={day} events={[quarterHour]} familyMembers={[]} />);
+    const block = container.querySelector("[data-calendar-event]") as HTMLElement;
+    expect(block.style.height).toBe("30px");
+    expect(screen.getByText("Haircut").tagName).toBe("DIV");
+    expect(screen.getByText("10:00 AM").tagName).toBe("DIV");
+  });
+
+  it("keep the regular minimum height and layout on larger screens", () => {
+    setPhone(false);
+    const { container } = render(<DayView currentDate={day} events={[quarterHour]} familyMembers={[]} />);
+    expect((container.querySelector("[data-calendar-event]") as HTMLElement).style.height).toBe("28px");
+    expect(screen.getByText("Haircut").tagName).toBe("SPAN");
+  });
+});

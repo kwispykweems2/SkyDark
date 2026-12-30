@@ -8,8 +8,14 @@ import { getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
  */
 const METRICS = {
   regular: { padding: 6, title: 18, detail: 16, titleText: "text-sm leading-[18px]", detailText: "text-xs leading-4" },
-  compact: { padding: 4, title: 15, detail: 13, titleText: "text-[13px] leading-[15px]", detailText: "text-[11px] leading-[13px]" },
+  // Only the top padding counts: the last line may run to the bottom edge of the block.
+  compact: { padding: 2, title: 15, detail: 13, titleText: "text-[13px] leading-[15px]", detailText: "text-[11px] leading-[13px]" },
 } as const;
+
+/** Shortest an event block is drawn, px. On phones it is exactly tall enough for the title line and the time line. */
+export function minBlockHeight(compact: boolean): number {
+  return compact ? METRICS.compact.padding + METRICS.compact.title + METRICS.compact.detail : 28;
+}
 
 /** How many text rows (the title plus detail lines) fit in an event block `height` px tall. */
 export function rowsThatFit(height: number, compact = false): number {
@@ -42,7 +48,10 @@ export default function EventBlockText({ event, familyMembers, height, continued
   const m = compact ? METRICS.compact : METRICS.regular;
   const textStyle = getEventTextStyle(normalizeCalendarIds(event.calendar_id), familyMembers);
   const time = continuedFromPreviousDay ? "Continued" : format(parseISO(event.start_time), "h:mm a");
-  const rows = rowsThatFit(height, compact);
+  // On phones the time always goes on its own second line, so the title gets the whole width of the first
+  // (blocks are never drawn shorter than minBlockHeight, so both lines fit). Elsewhere a block too short
+  // for two lines puts the time after the title.
+  const rows = compact ? Math.max(2, rowsThatFit(height, true)) : rowsThatFit(height);
   const wrapper = "sticky top-1 w-full min-w-0";
 
   if (rows === 1) {

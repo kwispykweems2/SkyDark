@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import EventBlockText, { rowsThatFit } from "./EventBlockText";
+import EventBlockText, { minBlockHeight, rowsThatFit } from "./EventBlockText";
 import { getEventColorStyle, getEventTextStyle } from "./EventColorPattern";
 import { DARK_TEXT, LIGHT_TEXT } from "../../lib/colors";
 import type { CalendarEvent, FamilyMember } from "../../types/calendar";
@@ -22,7 +22,7 @@ describe("EventBlockText", () => {
   });
 
   it("needs less room for two lines in the compact (phone) text sizes", () => {
-    expect([28, 31, 32, 45, 58].map((h) => rowsThatFit(h, true))).toEqual([1, 1, 2, 3, 4]);
+    expect([28, 30, 31, 43, 56].map((h) => rowsThatFit(h, true))).toEqual([1, 2, 2, 3, 4]);
     // The regular sizes are unchanged: an hour-long event 37px tall was a single line.
     expect(rowsThatFit(37)).toBe(1);
     expect(rowsThatFit(37, true)).toBe(2);
@@ -40,8 +40,28 @@ describe("EventBlockText", () => {
     expect(time.className).toContain("text-[11px]");
   });
 
-  it("keeps the title ahead of the time when a block is too short for two lines", () => {
-    render(<EventBlockText event={event} familyMembers={[]} height={28} compact />);
+  it("keeps the time on its own second line on a phone, however short the block", () => {
+    // Short events (under an hour, even under half an hour) used to put the time after the title,
+    // where it squeezed the title down to a few letters in the narrow phone columns.
+    for (const height of [18, 28, 30, 37]) {
+      const { unmount } = render(<EventBlockText event={event} familyMembers={[]} height={height} compact />);
+      const title = screen.getByText("Dentist");
+      const time = screen.getByText("3:15 PM");
+      expect(title.tagName).toBe("DIV");
+      expect(time.tagName).toBe("DIV");
+      expect(title.parentElement).toBe(time.parentElement);
+      unmount();
+    }
+  });
+
+  it("draws the smallest block just tall enough for both lines on a phone", () => {
+    expect(minBlockHeight(true)).toBe(30); // 2px padding + 15px title line + 13px time line
+    expect(minBlockHeight(false)).toBe(28);
+    expect(rowsThatFit(minBlockHeight(true), true)).toBe(2);
+  });
+
+  it("keeps the title ahead of the time when a regular-size block is too short for two lines", () => {
+    render(<EventBlockText event={event} familyMembers={[]} height={28} />);
     const title = screen.getByText("Dentist");
     const time = screen.getByText("3:15 PM");
     expect(title.tagName).toBe("SPAN");
