@@ -12,6 +12,7 @@ import {
 import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import DraggableEventCard from "./DraggableEventCard";
+import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import DropTargetCell from "./DropTargetCell";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
@@ -64,6 +65,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
   const lastInitializedWeekRef = useRef<string | null>(null);
   const fullDayHeightRef = useRef<number>(0);
   const lastDragEndRef = useRef(0);
+  const compact = useMediaQuery(PHONE_QUERY);
   const [now, setNow] = useState(() => new Date());
   const [timeStripHeight, setTimeStripHeight] = useState(DEFAULT_VIEWPORT_PX);
   const weekContainsToday = days.some((d) => isSameDay(d, now));
@@ -206,7 +208,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                         type="button"
                         onClick={() => onEventClick?.(event)}
                         data-calendar-event
-                        className="text-left text-xs leading-tight px-1.5 py-1 rounded font-medium truncate w-full min-h-0 min-w-0 justify-start"
+                        className="text-left text-[11px] sm:text-xs leading-tight px-1 py-0.5 sm:px-1.5 sm:py-1 rounded font-medium truncate w-full min-h-0 min-w-0 justify-start"
                         style={{
                           ...colorStyle,
                           color: textStyle.color,
@@ -301,6 +303,7 @@ const WeekView = forwardRef<WeekViewRef, WeekViewProps>(function WeekView(
                               onEventClick={onEventClick}
                               onEventMove={onEventMove}
                               continuedFromPreviousDay={segment.continuesFromPrevious}
+                              compact={compact}
                               onDragEnd={() => {
                                 lastDragEndRef.current = Date.now();
                               }}

@@ -171,21 +171,43 @@ describe("Month view event chips", () => {
     start_time: new Date(2026, 11, 14, 8 + n, 0).toISOString(),
   });
 
-  it("are compact on phones and exempt from the 44px touch minimum", () => {
+  it("are as short as the text on phones, and exempt from the 44px touch minimum", () => {
     render(<MonthView currentDate={day} events={[ev(1)]} familyMembers={[]} />);
     const chip = screen.getByTitle("Event 1");
     // Without this marker the global (pointer: coarse) rule makes every button at least 44px tall.
     expect(chip.hasAttribute("data-calendar-event")).toBe(true);
-    expect(chip.className).toContain("px-1");
-    expect(chip.className).toContain("py-0");
+    expect(chip.className).toContain("min-h-0");
+    expect(chip.className).toContain("sm:min-h-[24px]");
+    expect(chip.className).toContain("py-px");
+    expect(chip.className).toContain("leading-[13px]");
+  });
+
+  it("use a smaller font and less padding on phones, and give the title room", () => {
+    render(<MonthView currentDate={day} events={[ev(1)]} familyMembers={[]} />);
+    const chip = screen.getByTitle("Event 1");
+    expect(chip.className).toContain("text-[11px]");
+    expect(chip.className).toContain("sm:text-xs");
+    expect(chip.className).toContain("px-0.5");
     expect(chip.className).toContain("sm:px-2");
+    expect(chip.className).toContain("border-l-2");
+    expect(chip.style.borderLeftColor).not.toBe("");
+  });
+
+  it("clip a long title on phones instead of ending it with an ellipsis", () => {
+    render(<MonthView currentDate={day} events={[ev(1)]} familyMembers={[]} />);
+    for (const el of [screen.getByTitle("Event 1"), screen.getByText("Event 1")]) {
+      expect(el.className).toContain("text-clip");
+      expect(el.className).toContain("sm:text-ellipsis"); // wider screens keep it
+      expect(el.className.split(/\s+/)).not.toContain("truncate"); // truncate always adds the ellipsis
+    }
   });
 
   it("keeps the +N more line compact too", () => {
     render(<MonthView currentDate={day} events={[ev(1), ev(2), ev(3), ev(4)]} familyMembers={[]} />);
     const more = screen.getByText("+1 more");
     expect(more.hasAttribute("data-calendar-event")).toBe(true);
-    expect(more.className).toContain("py-0.5");
+    expect(more.className).toContain("text-[10px]");
+    expect(more.className).toContain("py-0");
   });
 });
 
@@ -285,5 +307,44 @@ describe("Month view tap", () => {
     fireEvent.click(screen.getByTitle("Dentist"));
     expect(onEventClick).toHaveBeenCalledOnce();
     expect(onDateClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("Day view event text on a phone", () => {
+  // 10:00 - 11:45 is 35px tall in jsdom (20px per hour): room for two lines at phone text sizes, not at regular sizes.
+  const hourAndThreeQuarters: CalendarEvent = {
+    id: "e9",
+    title: "Dentist",
+    start_time: new Date(2026, 11, 14, 10, 0).toISOString(),
+    end_time: new Date(2026, 11, 14, 11, 45).toISOString(),
+  };
+  const setPhone = (isPhone: boolean) => {
+    window.matchMedia = ((query: string) => ({
+      matches: isPhone && query === "(max-width: 639px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("puts the title and the time on separate lines, in smaller text with tighter padding", () => {
+    setPhone(true);
+    const { container } = render(<DayView currentDate={day} events={[hourAndThreeQuarters]} familyMembers={[]} />);
+    const title = screen.getByText("Dentist");
+    expect(title.tagName).toBe("DIV");
+    expect(title.className).toContain("text-[13px]");
+    expect(screen.getByText("10:00 AM").tagName).toBe("DIV");
+    const block = container.querySelector("[data-calendar-event]") as HTMLElement;
+    expect(block.className).toContain("px-[3px]");
+    expect(block.className).toContain("border-l-2");
+    expect(block.className).toContain("left-px");
+  });
+
+  it("keeps the regular text sizes on larger screens", () => {
+    setPhone(false);
+    render(<DayView currentDate={day} events={[hourAndThreeQuarters]} familyMembers={[]} />);
+    expect(screen.getByText("Dentist").className).toContain("text-sm");
   });
 });

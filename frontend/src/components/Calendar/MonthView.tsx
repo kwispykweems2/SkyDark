@@ -85,7 +85,7 @@ export default function MonthView({
             key={d.toISOString()}
             onClick={() => onDateClick?.(d)}
             {...(draftRange && rangeCoversDay(draftRange, d) ? { "data-draft-highlight": true } : {})}
-            className={`min-w-0 min-h-[72px] sm:min-h-[100px] p-0.5 sm:p-1 flex flex-col cursor-pointer ${
+            className={`min-w-0 min-h-[72px] sm:min-h-[100px] p-px sm:p-1 flex flex-col cursor-pointer ${
               draftRange && rangeCoversDay(draftRange, d)
                 ? "bg-skydark-accent/15 ring-2 ring-inset ring-skydark-accent"
                 : "bg-skydark-bg active:bg-gray-100"
@@ -101,7 +101,7 @@ export default function MonthView({
             >
               {format(d, "d")}
             </button>
-            <div className="flex-1 space-y-0.5 sm:space-y-1 overflow-hidden">
+            <div className="flex-1 space-y-px sm:space-y-1 overflow-hidden">
               {visibleEvents.map((ev) => {
                 const profileIds = normalizeCalendarIds(ev.calendar_id);
                 const { style: colorStyle, borderColor } = getEventColorStyle(profileIds, familyMembers);
@@ -116,15 +116,15 @@ export default function MonthView({
                       onEventClick?.(ev);
                     }}
                     data-calendar-event
-                    className="w-full text-left rounded-sm overflow-hidden min-h-[20px] sm:min-h-[24px] flex items-center px-1 py-0 sm:px-2 sm:py-1 text-xs leading-tight font-medium truncate transition-shadow hover:shadow-sm"
+                    className="w-full text-left rounded-sm overflow-hidden whitespace-nowrap text-clip sm:text-ellipsis min-h-0 sm:min-h-[24px] flex items-center px-0.5 py-px sm:px-2 sm:py-1 text-[11px] sm:text-xs leading-[13px] sm:leading-tight font-medium border-l-2 sm:border-l-[3px] transition-shadow hover:shadow-sm"
                     style={{
                       ...colorStyle,
                       color: textStyle.color,
-                      borderLeft: `3px solid ${borderColor}`,
+                      borderLeftColor: borderColor,
                     }}
                     title={ev.title}
                   >
-                    <span className="min-w-0 truncate" style={textStyle}>{ev.title}</span>
+                    <span className="min-w-0 overflow-hidden whitespace-nowrap text-clip sm:text-ellipsis" style={textStyle}>{ev.title}</span>
                   </button>
                 );
               })}
@@ -132,7 +132,7 @@ export default function MonthView({
                 <button
                   type="button"
                   data-calendar-event
-                  className="w-full text-left text-xs font-medium text-skydark-text-secondary px-1 py-0.5 sm:px-2 sm:py-1.5 rounded-lg hover:bg-gray-100"
+                  className="w-full text-left text-[10px] sm:text-xs leading-[12px] sm:leading-normal font-medium text-skydark-text-secondary px-0.5 py-0 sm:px-2 sm:py-1.5 rounded-lg hover:bg-gray-100"
                 >
                   +{moreCount} more
                 </button>

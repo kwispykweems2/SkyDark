@@ -133,3 +133,42 @@ describe("Week view all-day chips with striped colors", () => {
     expect(screen.getByText("Retreat").style.backgroundColor).toBe("");
   });
 });
+
+describe("Week view event text on a phone", () => {
+  // 10:00 - 11:45 is 35px tall in jsdom (20px per hour): room for two lines at phone text sizes, not at regular sizes.
+  const hourAndThreeQuarters: CalendarEvent = {
+    id: "e9",
+    title: "Dentist",
+    start_time: new Date(2026, 11, 14, 10, 0).toISOString(),
+    end_time: new Date(2026, 11, 14, 11, 45).toISOString(),
+  };
+  const setPhone = (isPhone: boolean) => {
+    window.matchMedia = ((query: string) => ({
+      matches: isPhone && query === "(max-width: 639px)",
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })) as unknown as typeof window.matchMedia;
+  };
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it("puts the title and the time on separate lines, in smaller text with tighter padding", () => {
+    setPhone(true);
+    const { container } = render(<WeekView currentDate={monday} events={[{ ...hourAndThreeQuarters, start_time: new Date(2026, 11, 15, 10, 0).toISOString(), end_time: new Date(2026, 11, 15, 11, 45).toISOString() }]} familyMembers={[]} />);
+    const title = screen.getByText("Dentist");
+    expect(title.tagName).toBe("DIV");
+    expect(title.className).toContain("text-[13px]");
+    expect(screen.getByText("10:00 AM").tagName).toBe("DIV");
+    const block = container.querySelector("[data-calendar-event]") as HTMLElement;
+    expect(block.className).toContain("px-[3px]");
+    expect(block.className).toContain("border-l-2");
+    expect(block.className).toContain("left-px");
+  });
+
+  it("keeps the regular text sizes on larger screens", () => {
+    setPhone(false);
+    render(<WeekView currentDate={monday} events={[{ ...hourAndThreeQuarters, start_time: new Date(2026, 11, 15, 10, 0).toISOString(), end_time: new Date(2026, 11, 15, 11, 45).toISOString() }]} familyMembers={[]} />);
+    expect(screen.getByText("Dentist").className).toContain("text-sm");
+  });
+});

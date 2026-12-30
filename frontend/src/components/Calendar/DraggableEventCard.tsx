@@ -19,6 +19,8 @@ interface DraggableEventCardProps {
   onDragEnd?: () => void;
   /** This card is the part of a multi-day event after its first day: it can't be dragged, and shows no start time. */
   continuedFromPreviousDay?: boolean;
+  /** Phone-sized text and padding. */
+  compact?: boolean;
 }
 
 export default function DraggableEventCard({
@@ -30,6 +32,7 @@ export default function DraggableEventCard({
   onEventMove,
   onDragEnd,
   continuedFromPreviousDay = false,
+  compact = false,
 }: DraggableEventCardProps) {
   const ref = useRef<HTMLButtonElement>(null);
   const profileIds = normalizeCalendarIds(event.calendar_id);
@@ -68,13 +71,12 @@ export default function DraggableEventCard({
       ref={ref}
       type="button"
       data-calendar-event
-      className={`event-clip absolute left-0.5 right-0.5 rounded text-left shadow-sm hover:shadow transition-shadow z-10 ${continuedFromPreviousDay ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} min-h-0 min-w-0 flex flex-col items-start justify-start`}
+      className={`event-clip absolute left-px right-px sm:left-0.5 sm:right-0.5 rounded text-left shadow-sm hover:shadow transition-shadow z-10 ${continuedFromPreviousDay ? "cursor-pointer" : "cursor-grab active:cursor-grabbing"} min-h-0 min-w-0 flex flex-col items-start justify-start px-[3px] py-0.5 sm:px-1.5 sm:py-[3px] border-l-2 sm:border-l-[3px]`}
       style={{
         top,
         height,
         ...colorStyle,
-        borderLeft: `3px solid ${borderColor}`,
-        padding: "3px 6px",
+        borderLeftColor: borderColor,
         opacity: isDragging ? 0.5 : 1,
       }}
       onClick={(e) => {
@@ -82,7 +84,7 @@ export default function DraggableEventCard({
         onEventClick?.(event);
       }}
     >
-      <EventBlockText event={event} familyMembers={familyMembers} height={height} continuedFromPreviousDay={continuedFromPreviousDay} />
+      <EventBlockText event={event} familyMembers={familyMembers} height={height} continuedFromPreviousDay={continuedFromPreviousDay} compact={compact} />
     </button>
   );
 }

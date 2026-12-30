@@ -4,6 +4,7 @@ import type { CalendarEvent } from "../../types/calendar";
 import type { FamilyMember } from "../../types/calendar";
 import { getEventColorStyle, getEventTextStyle, normalizeCalendarIds } from "./EventColorPattern";
 import EventBlockText from "./EventBlockText";
+import { PHONE_QUERY, useMediaQuery } from "../../hooks/useMediaQuery";
 import { DRAFT_HIGHLIGHT_CLASS, scrollSpanIntoView, spanForDay, type DraftRange } from "./draftRange";
 import {
   eventSegmentForDay,
@@ -112,6 +113,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
     lastInitializedDateRef.current = dateKey;
   }, [fullDayHeight, pixelsPerHour, timeStripHeight, isToday, dateKey]);
 
+  const compact = useMediaQuery(PHONE_QUERY);
   const draftSpan = draftRange ? spanForDay(draftRange, currentDate, pixelsPerHour) : null;
   const draftStart = draftRange?.start.getTime();
   const draftEnd = draftRange?.end.getTime();
@@ -174,7 +176,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
               type="button"
               data-calendar-event
               onClick={() => onEventClick?.(event)}
-              className="text-left text-xs px-2 py-1.5 rounded font-medium w-full truncate"
+              className="text-left text-[11px] sm:text-xs px-1.5 py-1 sm:px-2 sm:py-1.5 rounded font-medium w-full truncate"
               style={{
                 ...colorStyle,
                 color: textStyle.color,
@@ -266,13 +268,12 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                   key={event.id}
                   type="button"
                   data-calendar-event
-                  className="event-clip absolute left-1 right-1 rounded text-left shadow-skydark hover:shadow-skydark-hover transition-shadow z-10 min-h-0 min-w-0 flex flex-col items-start justify-start"
+                  className="event-clip absolute left-px right-px sm:left-1 sm:right-1 rounded text-left shadow-skydark hover:shadow-skydark-hover transition-shadow z-10 min-h-0 min-w-0 flex flex-col items-start justify-start px-[3px] py-0.5 sm:px-1.5 sm:py-[3px] border-l-2 sm:border-l-[3px]"
                   style={{
                     top,
                     height,
-                    padding: "3px 6px",
                     ...colorStyle,
-                    borderLeft: `3px solid ${borderColor}`,
+                    borderLeftColor: borderColor,
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -284,6 +285,7 @@ const DayView = forwardRef<DayViewRef, DayViewProps>(function DayView(
                     familyMembers={familyMembers}
                     height={height}
                     continuedFromPreviousDay={segment.continuesFromPrevious}
+                    compact={compact}
                   />
                 </button>
               );

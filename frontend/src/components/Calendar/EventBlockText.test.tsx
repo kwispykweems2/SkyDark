@@ -18,7 +18,37 @@ const event: CalendarEvent = {
 
 describe("EventBlockText", () => {
   it("fits more rows as the block gets taller", () => {
-    expect([28, 40, 56, 72, 200].map(rowsThatFit)).toEqual([1, 2, 3, 4, 12]);
+    expect([28, 40, 56, 72, 200].map((h) => rowsThatFit(h))).toEqual([1, 2, 3, 4, 12]);
+  });
+
+  it("needs less room for two lines in the compact (phone) text sizes", () => {
+    expect([28, 31, 32, 45, 58].map((h) => rowsThatFit(h, true))).toEqual([1, 1, 2, 3, 4]);
+    // The regular sizes are unchanged: an hour-long event 37px tall was a single line.
+    expect(rowsThatFit(37)).toBe(1);
+    expect(rowsThatFit(37, true)).toBe(2);
+  });
+
+  it("gives the time its own second line in an hour-long block on a phone", () => {
+    // About what an hour measures in the Week view on a phone (the day headers take part of the screen).
+    render(<EventBlockText event={event} familyMembers={[]} height={37} compact />);
+    const title = screen.getByText("Dentist");
+    const time = screen.getByText("3:15 PM");
+    expect(title.tagName).toBe("DIV");
+    expect(time.tagName).toBe("DIV");
+    expect(title.parentElement).toBe(time.parentElement);
+    expect(title.className).toContain("text-[13px]");
+    expect(time.className).toContain("text-[11px]");
+  });
+
+  it("keeps the title ahead of the time when a block is too short for two lines", () => {
+    render(<EventBlockText event={event} familyMembers={[]} height={28} compact />);
+    const title = screen.getByText("Dentist");
+    const time = screen.getByText("3:15 PM");
+    expect(title.tagName).toBe("SPAN");
+    expect(title.parentElement).toBe(time.parentElement);
+    // The time can't take more than part of the line, so a long time never crowds the title out.
+    expect(time.className).toContain("max-w-[45%]");
+    expect(title.className).not.toContain("shrink-0");
   });
 
   it("puts title and start time on one line in a short block", () => {

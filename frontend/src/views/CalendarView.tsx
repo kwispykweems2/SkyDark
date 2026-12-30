@@ -12,7 +12,7 @@ import { useSkydarkDataContext } from "../contexts/SkydarkDataContext";
 import PinPrompt from "../components/Common/PinPrompt";
 import ChevronIcon from "../components/Common/ChevronIcon";
 import AgendaView from "../components/Calendar/AgendaView";
-import { useMediaQuery } from "../hooks/useMediaQuery";
+import { PHONE_QUERY, useMediaQuery } from "../hooks/useMediaQuery";
 import { viewForTappedDate, WIDE_SCREEN_QUERY } from "../components/Calendar/calendarScrollUtils";
 import type { DraftRange } from "../components/Calendar/draftRange";
 import FloatingActionButton from "../components/Common/FloatingActionButton";
@@ -22,8 +22,6 @@ import { eventRangeForDate } from "../lib/dates";
 import type { CalendarEvent } from "../types/calendar";
 
 const FALLBACK_EVENTS: CalendarEvent[] = [];
-
-const PHONE_QUERY = "(max-width: 639px)";
 
 /** Title of the calendar header; shortened (abbreviated months, week as a date range) on phones to fit one line. */
 function calendarTitle(viewMode: CalendarViewMode, date: Date, short: boolean): string {
