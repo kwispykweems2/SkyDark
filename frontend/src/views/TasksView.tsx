@@ -174,7 +174,7 @@ export default function TasksView() {
             assignee_id: data.assignee_id,
             category: data.category,
             frequency: data.frequency,
-            icon: data.icon,
+            icon: data.icon ?? "",
             points,
             due_date: data.due_date ?? undefined,
             ...schedule,

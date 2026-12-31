@@ -5,9 +5,8 @@ import type { CustomScheduleType } from "../../types/tasks";
 import { TASK_CATEGORIES, TASK_FREQUENCIES, WEEKDAY_LABELS, MONTH_LABELS } from "../../types/tasks";
 import Modal from "../Common/Modal";
 import Toggle from "../Common/Toggle";
+import EmojiPicker from "./EmojiPicker";
 import { avatarStyle } from "../../lib/colors";
-
-const EMOJI_OPTIONS = ["📋", "🧹", "🍽️", "📚", "🐕", "🗑️", "💊", "⭐", ""];
 
 interface TaskModalProps {
   open: boolean;
@@ -146,33 +145,7 @@ export default function TaskModal({
         <div className="space-y-5 flex-1">
           <div>
             <label className="block text-sm font-medium text-skydark-text mb-1">Emoji (optional)</label>
-            <div className="flex gap-2 flex-wrap">
-              {EMOJI_OPTIONS.filter(Boolean).map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  onClick={() => setEmoji(emoji === e ? "" : e)}
-                  className={`w-10 h-10 rounded-xl border-2 text-xl flex items-center justify-center transition-colors ${
-                    emoji === e
-                      ? "border-skydark-accent bg-skydark-accent-bg"
-                      : "border-gray-200 hover:border-gray-300"
-                  }`}
-                  aria-label={`Select ${e}`}
-                >
-                  {e}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setEmoji("")}
-                className={`w-10 h-10 rounded-xl border-2 text-sm flex items-center justify-center ${
-                  !emoji ? "border-skydark-accent bg-skydark-accent-bg" : "border-gray-200"
-                }`}
-                aria-label="Clear emoji"
-              >
-                —
-              </button>
-            </div>
+            <EmojiPicker value={emoji} onChange={setEmoji} />
           </div>
 
           <div>
