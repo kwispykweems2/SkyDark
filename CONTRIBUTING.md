@@ -23,7 +23,7 @@ npm install
 npm run dev
 ```
 
-Opens a Vite dev server. The app can run without a backend (e.g. uses localStorage for some data). To talk to a real Home Assistant instance, open the app through HA (e.g. `/skydark`) or configure the connection as your setup requires.
+Opens a Vite dev server. The app can run without a backend (e.g. uses localStorage for some data). To talk to a real Home Assistant instance, open the app through HA (e.g. `/skydark-calendar`) or configure the connection as your setup requires.
 
 ### Full stack (frontend + Home Assistant)
 

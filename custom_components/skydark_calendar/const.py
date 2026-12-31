@@ -3,7 +3,9 @@
 DOMAIN = "skydark_calendar"
 
 # Panel
-PANEL_URL = "/skydark"
+PANEL_URL = "/skydark"  # static files
+# Sidebar page. Must differ from PANEL_URL, or reloading the page hits the static folder (403).
+PANEL_PATH = "skydark-calendar"
 PANEL_TITLE = "Skydark Calendar"
 PANEL_ICON = "mdi:calendar-month"
 

@@ -25,6 +25,7 @@ from .const import (
     DB_NAME,
     DOMAIN,
     PANEL_ICON,
+    PANEL_PATH,
     PANEL_TITLE,
     PANEL_URL,
 )
@@ -130,8 +131,8 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
 
     # Static files are cached long-term; the content hash busts that cache when panel.js changes.
     version = await hass.async_add_executor_job(_version)
-    if "skydark" in hass.data.get("frontend_panels", {}):
-        async_remove_panel(hass, "skydark")
+    if PANEL_PATH in hass.data.get("frontend_panels", {}):
+        async_remove_panel(hass, PANEL_PATH)
     # HA otherwise pads the panel by the system bar sizes on top of its full-screen
     # height, which makes the whole page scroll on Android. panel.js handles the
     # insets itself. Older HA versions don't have this option.
@@ -140,7 +141,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         extra["handle_safe_area"] = True
     await panel_custom.async_register_panel(
         hass,
-        frontend_url_path="skydark",
+        frontend_url_path=PANEL_PATH,
         webcomponent_name="skydark-panel",
         module_url=f"{PANEL_URL}/panel.js?v={version}",
         sidebar_title=PANEL_TITLE,
@@ -246,5 +247,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     for name in _SERVICES:
         hass.services.async_remove(DOMAIN, name)
     _cleanup_entry_data(hass)
-    async_remove_panel(hass, "skydark")
+    async_remove_panel(hass, PANEL_PATH)
     return unload_ok
