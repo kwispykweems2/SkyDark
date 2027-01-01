@@ -116,7 +116,9 @@ export default function EmojiPicker({ value, onChange }: Props) {
             aria-label="Search emojis"
             className="input-skydark mb-2"
           />
-          <div className="max-h-72 overflow-y-auto">
+          <div className="h-72 overflow-y-auto overscroll-contain">
+            {/* Always slightly scrollable: overscroll containment has no effect otherwise. */}
+            <div className="min-h-[calc(100%+1px)]">
             {failed && <p className="text-sm py-2">The full list didn’t load. Reload the page to try again.</p>}
             {q ? (
               matches.length ? section("Results", matches) : groups.length > 0 && <p className="text-sm py-2">No emojis match “{query}”.</p>
@@ -126,6 +128,7 @@ export default function EmojiPicker({ value, onChange }: Props) {
                 {groups.map(([title, items]) => section(title, items))}
               </>
             )}
+            </div>
           </div>
         </div>
       )}
