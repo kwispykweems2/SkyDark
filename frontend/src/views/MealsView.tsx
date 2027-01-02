@@ -548,7 +548,11 @@ export default function MealsView() {
     else openAddModal(date, mealType);
   };
 
-  const handleQuickAdd = async (name: string, categoryId: string) => {
+  const handleQuickAdd = (name: string, categoryId: string) => {
+    runIfUnlocked("meals", () => void doQuickAdd(name, categoryId));
+  };
+
+  const doQuickAdd = async (name: string, categoryId: string) => {
     const conn = skydark?.data?.connection;
     if (!conn) return;
     setError(null);

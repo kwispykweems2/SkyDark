@@ -348,6 +348,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const hash = hashPin(pin);
       if (hash === settings.pinCodeHash) {
         setAuthenticatedState(true);
+        // One correct PIN unlocks the app until it is locked again.
+        setIsLockedState(false);
         return true;
       }
       return false;

@@ -125,7 +125,7 @@ export default function PinPrompt({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4 pb-[var(--sk-dialog-bottom)]"
+            className="fixed inset-0 bg-black/40 z-[80] flex items-center justify-center p-4 pb-[var(--sk-dialog-bottom)]"
             onClick={onClose}
           >
             <motion.div

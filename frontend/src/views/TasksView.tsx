@@ -161,7 +161,12 @@ export default function TasksView() {
     runIfUnlocked("deleteChores", () => handleDeleteTask(taskId));
   };
 
-  const handleSaveTask = async (data: Partial<Task> & { id?: string }) => {
+  // Checked again on save: the app can re-lock while the dialog is open.
+  const handleSaveTask = (data: Partial<Task> & { id?: string }) => {
+    runIfUnlocked("addChores", () => void doSaveTask(data));
+  };
+
+  const doSaveTask = async (data: Partial<Task> & { id?: string }) => {
     const points = typeof data.points === "number" ? data.points : 0;
     const conn = skydark?.data?.connection;
     if (conn && data.title && data.assignee_id) {

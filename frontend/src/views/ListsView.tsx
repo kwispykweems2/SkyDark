@@ -120,7 +120,11 @@ export default function ListsView() {
     });
   };
 
-  const deleteItem = async (listId: string, itemId: string) => {
+  const deleteItem = (listId: string, itemId: string) => {
+    runIfUnlocked("addItemsToLists", () => void doDeleteItem(listId, itemId));
+  };
+
+  const doDeleteItem = async (listId: string, itemId: string) => {
     const conn = skydark?.data?.connection;
     if (conn) {
       try {

@@ -53,7 +53,7 @@ export default function RewardsView() {
   const [showRedeemPin, setShowRedeemPin] = useState(false);
   const [pendingRedeem, setPendingRedeem] = useState<{ memberId: string; rewardId: string; cost: number } | null>(null);
   const [showManagePin, setShowManagePin] = useState(false);
-  const [pendingManageAction, setPendingManageAction] = useState<"add" | { delete: string } | null>(null);
+  const [pendingManageAction, setPendingManageAction] = useState<"add" | { delete: string } | { save: Omit<Reward, "id"> } | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
 
   const serverPoints = skydark?.data?.connection ? (skydark.data.pointsByMember ?? {}) : {};
@@ -144,6 +144,8 @@ export default function RewardsView() {
       setAddModalOpen(true);
     } else if (pendingManageAction && "delete" in pendingManageAction) {
       handleDeleteReward(pendingManageAction.delete);
+    } else if (pendingManageAction) {
+      void doSaveReward(pendingManageAction.save);
     }
     setPendingManageAction(null);
     return true;
@@ -152,10 +154,20 @@ export default function RewardsView() {
   const getManagePinTitle = () => {
     if (pendingManageAction === "add") return "Enter PIN to add reward";
     if (pendingManageAction && "delete" in pendingManageAction) return "Enter PIN to delete reward";
+    if (pendingManageAction && "save" in pendingManageAction) return "Enter PIN to save reward";
     return "Enter PIN";
   };
 
-  const handleSaveReward = async (data: Omit<Reward, "id">) => {
+  const handleSaveReward = (data: Omit<Reward, "id">) => {
+    if (isFeatureLocked("addRewards")) {
+      setPendingManageAction({ save: data });
+      setShowManagePin(true);
+    } else {
+      void doSaveReward(data);
+    }
+  };
+
+  const doSaveReward = async (data: Omit<Reward, "id">) => {
     const conn = skydark?.data?.connection;
     if (conn) {
       try {

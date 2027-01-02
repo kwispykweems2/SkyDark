@@ -397,7 +397,7 @@ export default function SettingsView() {
                           ["deleteLists", "Delete lists"],
                           ["addItemsToLists", "Add items to lists"],
                           ["checkLists", "Check lists"],
-                          ["addChores", "Add chores"],
+                          ["addChores", "Add & edit chores"],
                           ["deleteChores", "Delete chores"],
                           ["completeChores", "Complete chores"],
                           ["addRewards", "Add rewards"],
