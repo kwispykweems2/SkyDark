@@ -38,7 +38,7 @@ class DatabaseTests(unittest.TestCase):
         """Regression: points_log rows used to block the delete with a foreign-key error."""
         member = self.db.add_family_member(name="Kid", color="#FFD4D4")
         self.db.add_points(member, 30, "Chores")
-        reward = self.db.add_reward("Movie night", 20)
+        reward = self.db.add_reward("Movie night", 5)
         self.assertTrue(self.db.redeem_reward(member, reward))
 
         self.db.delete_family_member(member)

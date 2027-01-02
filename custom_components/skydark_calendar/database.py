@@ -21,6 +21,8 @@ _ALLOWED_TABLES = frozenset({
     "calendar_sync_links", "calendar_sync_maps", "calendar_sync_tombstones",
 })
 
+MAX_STARS = 10
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS family_members (
   id TEXT PRIMARY KEY,
@@ -156,6 +158,15 @@ CREATE TABLE IF NOT EXISTS rewards (
   points_required INTEGER NOT NULL,
   description TEXT,
   icon TEXT
+);
+
+-- Completions that count toward a chore-linked reward; used = already redeemed.
+CREATE TABLE IF NOT EXISTS reward_progress (
+  reward_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  completion_date TEXT NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (reward_id, member_id, completion_date)
 );
 
 CREATE TABLE IF NOT EXISTS points_log (
@@ -344,10 +355,41 @@ class SkydarkDatabase:
                 conn.execute("ALTER TABLE events ADD COLUMN calendar_ids TEXT")
             if not self._column_exists(conn, "points_log", "completion_date"):
                 conn.execute("ALTER TABLE points_log ADD COLUMN completion_date TEXT")
+            if not self._column_exists(conn, "rewards", "repeatable"):
+                self._migrate_to_stars(conn)
             self._seed_if_empty(conn)
 
         with self._connection() as conn:
             _init(conn)
+
+    def _migrate_to_stars(self, conn: sqlite3.Connection) -> None:
+        """Add the reward options and cap existing values at MAX_STARS (runs once)."""
+        for column in ("member_ids TEXT", "task_id TEXT", "redeemed_by TEXT", "repeatable INTEGER NOT NULL DEFAULT 1"):
+            conn.execute(f"ALTER TABLE rewards ADD COLUMN {column}")
+        conn.execute(
+            "UPDATE rewards SET points_required = MIN(MAX(points_required, 1), ?)", (MAX_STARS,)
+        )
+        conn.execute("UPDATE tasks SET points = ? WHERE points > ?", (MAX_STARS, MAX_STARS))
+        now = datetime.now(timezone.utc).isoformat()
+        over = conn.execute(
+            "SELECT member_id, SUM(points) FROM points_log GROUP BY member_id HAVING SUM(points) > ?",
+            (MAX_STARS,),
+        ).fetchall()
+        for member_id, total in over:
+            conn.execute(
+                "INSERT INTO points_log (id, member_id, points, reason, created_at) VALUES (?, ?, ?, ?, ?)",
+                (str(uuid.uuid4()), member_id, MAX_STARS - total, "Trimmed to star limit", now),
+            )
+
+    @staticmethod
+    def _room_for_stars(conn: sqlite3.Connection, member_id: str, points: int) -> int:
+        """How many of `points` fit under the star limit (removals pass through)."""
+        if points <= 0:
+            return points
+        current = conn.execute(
+            "SELECT COALESCE(SUM(points), 0) FROM points_log WHERE member_id = ?", (member_id,)
+        ).fetchone()[0]
+        return max(0, min(points, MAX_STARS - current))
 
     def _seed_if_empty(self, conn: sqlite3.Connection) -> None:
         cur = conn.execute("SELECT COUNT(*) FROM family_members")
@@ -465,6 +507,16 @@ class SkydarkDatabase:
             conn.execute("UPDATE lists SET owner_id = NULL WHERE owner_id = ?", (id_,))
             conn.execute("UPDATE photos SET uploaded_by = NULL WHERE uploaded_by = ?", (id_,))
             conn.execute("DELETE FROM points_log WHERE member_id = ?", (id_,))
+            conn.execute("DELETE FROM reward_progress WHERE member_id = ?", (id_,))
+            for reward_id, raw in conn.execute("SELECT id, member_ids FROM rewards").fetchall():
+                members = json.loads(raw or "[]")
+                if id_ in members:
+                    remaining = [m for m in members if m != id_]
+                    if remaining:
+                        conn.execute("UPDATE rewards SET member_ids = ? WHERE id = ?", (json.dumps(remaining), reward_id))
+                    else:
+                        # An empty list would turn a personal reward into everyone's.
+                        conn.execute("DELETE FROM rewards WHERE id = ?", (reward_id,))
             conn.execute("DELETE FROM family_members WHERE id = ?", (id_,))
 
     # Events
@@ -889,6 +941,13 @@ class SkydarkDatabase:
                 "UPDATE tasks SET completed_date = ? WHERE id = ?",
                 (d, task_id),
             )
+            if assignee_id:
+                conn.execute(
+                    "INSERT OR IGNORE INTO reward_progress (reward_id, member_id, completion_date) "
+                    "SELECT id, ?, ? FROM rewards WHERE task_id = ?",
+                    (assignee_id, d, task_id),
+                )
+                points = self._room_for_stars(conn, assignee_id, points)
             if points > 0 and assignee_id:
                 id_ = str(uuid.uuid4())
                 now = datetime.now(timezone.utc).isoformat()
@@ -914,6 +973,11 @@ class SkydarkDatabase:
                 (task_id,),
             )
             if completed:
+                conn.execute(
+                    "DELETE FROM reward_progress WHERE used = 0 AND completion_date = ? "
+                    "AND reward_id IN (SELECT id FROM rewards WHERE task_id = ?)",
+                    (completed, task_id),
+                )
                 conn.execute(
                     """
                     DELETE FROM points_log
@@ -1630,6 +1694,8 @@ class SkydarkDatabase:
         id_ = str(uuid.uuid4())
         now = datetime.now(timezone.utc).isoformat()
         with self._connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            points = self._room_for_stars(conn, member_id, points)
             conn.execute(
                 "INSERT INTO points_log (id, member_id, points, reason, task_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (id_, member_id, points, reason, task_id, now),
@@ -1638,20 +1704,65 @@ class SkydarkDatabase:
 
     def get_rewards(self) -> list[dict]:
         with self._connection() as conn:
-            cur = conn.execute("SELECT * FROM rewards ORDER BY points_required")
-            return [dict(row) for row in cur.fetchall()]
+            rewards = [dict(r) for r in conn.execute("SELECT * FROM rewards ORDER BY points_required, name")]
+            counts = conn.execute(
+                "SELECT reward_id, member_id, COUNT(*) FROM reward_progress WHERE used = 0 "
+                "GROUP BY reward_id, member_id"
+            ).fetchall()
+        for reward in rewards:
+            reward["member_ids"] = json.loads(reward.get("member_ids") or "[]")
+            reward["redeemed_by"] = json.loads(reward.get("redeemed_by") or "[]")
+            reward["repeatable"] = bool(reward.get("repeatable", 1))
+            reward["progress"] = {c[1]: c[2] for c in counts if c[0] == reward["id"]}
+        return rewards
 
-    def add_reward(self, name: str, points_required: int, description: str | None = None, icon: str | None = None) -> str:
+    def add_reward(
+        self,
+        name: str,
+        points_required: int,
+        description: str | None = None,
+        icon: str | None = None,
+        member_ids: list[str] | None = None,
+        task_id: str | None = None,
+        repeatable: bool = True,
+    ) -> str:
         id_ = str(uuid.uuid4())
         with self._connection() as conn:
             conn.execute(
-                "INSERT INTO rewards (id, name, points_required, description, icon) VALUES (?, ?, ?, ?, ?)",
-                (id_, name, points_required, description or "", icon),
+                "INSERT INTO rewards (id, name, points_required, description, icon, member_ids, task_id, repeatable) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (id_, name, points_required, description or "", icon,
+                 json.dumps(member_ids or []), task_id or None, int(repeatable)),
             )
         return id_
 
+    def update_reward(
+        self,
+        reward_id: str,
+        name: str,
+        points_required: int,
+        icon: str | None = None,
+        member_ids: list[str] | None = None,
+        task_id: str | None = None,
+        repeatable: bool = True,
+    ) -> None:
+        with self._connection() as conn:
+            old = conn.execute("SELECT task_id FROM rewards WHERE id = ?", (reward_id,)).fetchone()
+            if not old:
+                return
+            if old[0] != (task_id or None):
+                # Progress belongs to the old chore.
+                conn.execute("DELETE FROM reward_progress WHERE reward_id = ?", (reward_id,))
+            conn.execute(
+                "UPDATE rewards SET name = ?, points_required = ?, icon = ?, member_ids = ?, "
+                "task_id = ?, repeatable = ? WHERE id = ?",
+                (name, points_required, icon, json.dumps(member_ids or []),
+                 task_id or None, int(repeatable), reward_id),
+            )
+
     def delete_reward(self, reward_id: str) -> None:
         with self._connection() as conn:
+            conn.execute("DELETE FROM reward_progress WHERE reward_id = ?", (reward_id,))
             conn.execute("DELETE FROM rewards WHERE id = ?", (reward_id,))
 
     def get_reward(self, reward_id: str) -> dict | None:
@@ -1661,31 +1772,60 @@ class SkydarkDatabase:
             return dict(row) if row else None
 
     def redeem_reward(self, member_id: str, reward_id: str) -> bool:
-        """Deduct points for reward atomically; returns True if member had enough points."""
+        """Redeem atomically; returns False if this member cannot redeem it yet."""
         with self._connection() as conn:
             conn.execute("BEGIN EXCLUSIVE")
-            cur = conn.execute(
-                "SELECT name, points_required FROM rewards WHERE id = ?", (reward_id,)
-            )
-            row = cur.fetchone()
-            if not row:
+            reward = conn.execute(
+                "SELECT name, points_required, member_ids, task_id, repeatable, redeemed_by "
+                "FROM rewards WHERE id = ?",
+                (reward_id,),
+            ).fetchone()
+            if not reward:
                 return False
-            reward_name = row[0]
-            cost = row[1]
-
-            cur = conn.execute(
-                "SELECT COALESCE(SUM(points), 0) FROM points_log WHERE member_id = ?",
-                (member_id,),
-            )
-            current = cur.fetchone()[0] or 0
-
-            if current < cost:
+            name, cost, members_json, task_id, repeatable, redeemed_json = tuple(reward)
+            redeemed = json.loads(redeemed_json or "[]")
+            if task_id:
+                # Only whoever the chore belongs to can earn it.
+                task = conn.execute("SELECT assignee_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+                eligible = [task[0]] if task else []
+            else:
+                eligible = json.loads(members_json or "[]") or [
+                    r[0] for r in conn.execute("SELECT id FROM family_members")
+                ]
+            if member_id not in eligible or (not repeatable and member_id in redeemed):
                 return False
 
-            id_ = str(uuid.uuid4())
-            now = datetime.now(timezone.utc).isoformat()
-            conn.execute(
-                "INSERT INTO points_log (id, member_id, points, reason, task_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (id_, member_id, -cost, "Redeemed: " + reward_name, None, now),
-            )
+            if task_id:
+                have = conn.execute(
+                    "SELECT COUNT(*) FROM reward_progress WHERE reward_id = ? AND member_id = ? AND used = 0",
+                    (reward_id, member_id),
+                ).fetchone()[0]
+            else:
+                have = conn.execute(
+                    "SELECT COALESCE(SUM(points), 0) FROM points_log WHERE member_id = ?", (member_id,)
+                ).fetchone()[0]
+            if have < cost:
+                return False
+
+            if task_id:
+                conn.execute(
+                    "UPDATE reward_progress SET used = 1 WHERE reward_id = ? AND member_id = ?",
+                    (reward_id, member_id),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO points_log (id, member_id, points, reason, task_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (str(uuid.uuid4()), member_id, -cost, "Redeemed: " + name, None,
+                     datetime.now(timezone.utc).isoformat()),
+                )
+            if not repeatable:
+                redeemed.append(member_id)
+                if set(eligible) <= set(redeemed):
+                    # Everyone who could claim this one-off has done so.
+                    conn.execute("DELETE FROM reward_progress WHERE reward_id = ?", (reward_id,))
+                    conn.execute("DELETE FROM rewards WHERE id = ?", (reward_id,))
+                else:
+                    conn.execute(
+                        "UPDATE rewards SET redeemed_by = ? WHERE id = ?", (json.dumps(redeemed), reward_id)
+                    )
             return True

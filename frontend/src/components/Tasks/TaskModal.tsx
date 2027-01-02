@@ -6,6 +6,7 @@ import { TASK_CATEGORIES, TASK_FREQUENCIES, WEEKDAY_LABELS, MONTH_LABELS } from 
 import Modal from "../Common/Modal";
 import Toggle from "../Common/Toggle";
 import EmojiPicker from "./EmojiPicker";
+import StarRow from "../Common/StarRow";
 import { avatarStyle } from "../../lib/colors";
 
 interface TaskModalProps {
@@ -211,14 +212,8 @@ export default function TaskModal({
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-skydark-text mb-1.5">Points (towards rewards)</label>
-            <input
-              type="number"
-              min={0}
-              value={points}
-              onChange={(e) => setPoints(parseInt(e.target.value, 10) || 0)}
-              className="input-skydark mt-1"
-            />
+            <span className="block text-sm font-medium text-skydark-text mb-1.5">Stars (towards rewards)</span>
+            <StarRow value={points} onChange={setPoints} allowZero label="Stars for this chore" />
           </div>
 
           <div>

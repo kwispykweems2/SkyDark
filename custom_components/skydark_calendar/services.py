@@ -34,6 +34,7 @@ SERVICE_ADD_POINTS = "add_points"
 SERVICE_REDEEM_REWARD = "redeem_reward"
 SERVICE_ADD_REWARD = "add_reward"
 SERVICE_DELETE_REWARD = "delete_reward"
+SERVICE_UPDATE_REWARD = "update_reward"
 SERVICE_ADD_LIST_ITEM = "add_list_item"
 SERVICE_TOGGLE_LIST_ITEM = "toggle_list_item"
 SERVICE_DELETE_LIST_ITEM = "delete_list_item"
@@ -71,6 +72,7 @@ SERVICES = (
     SERVICE_REDEEM_REWARD,
     SERVICE_ADD_REWARD,
     SERVICE_DELETE_REWARD,
+    SERVICE_UPDATE_REWARD,
     SERVICE_ADD_LIST_ITEM,
     SERVICE_TOGGLE_LIST_ITEM,
     SERVICE_DELETE_LIST_ITEM,
@@ -203,13 +205,22 @@ REDEEM_REWARD_SCHEMA = vol.Schema(
     extra=vol.PREVENT_EXTRA,
 )
 
+_REWARD_FIELDS = {
+    vol.Required("name"): cv.string,
+    vol.Required("points_required"): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
+    vol.Optional("icon"): cv.string,
+    vol.Optional("member_ids"): [cv.string],
+    vol.Optional("task_id"): cv.string,
+    vol.Optional("repeatable"): cv.boolean,
+}
+
 ADD_REWARD_SCHEMA = vol.Schema(
-    {
-        vol.Required("name"): cv.string,
-        vol.Required("points_required"): vol.All(vol.Coerce(int), vol.Range(min=0)),
-        vol.Optional("description"): cv.string,
-        vol.Optional("icon"): cv.string,
-    },
+    {**_REWARD_FIELDS, vol.Optional("description"): cv.string},
+    extra=vol.PREVENT_EXTRA,
+)
+
+UPDATE_REWARD_SCHEMA = vol.Schema(
+    {**_REWARD_FIELDS, vol.Required("reward_id"): cv.string},
     extra=vol.PREVENT_EXTRA,
 )
 
@@ -617,7 +628,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         )
         if ok is False:
             raise ServiceValidationError(
-                "Not enough points to redeem this reward, or the reward no longer exists."
+                "This reward cannot be redeemed yet, or it no longer exists."
             )
 
     async def add_reward(call: ServiceCall) -> None:
@@ -629,6 +640,23 @@ async def async_setup_services(hass: HomeAssistant) -> None:
             call.data["points_required"],
             call.data.get("description"),
             call.data.get("icon"),
+            call.data.get("member_ids"),
+            call.data.get("task_id"),
+            call.data.get("repeatable", True),
+        )
+
+    async def update_reward(call: ServiceCall) -> None:
+        db = _get_db(hass)
+        await _run_db(
+            hass,
+            db.update_reward,
+            call.data["reward_id"],
+            call.data["name"],
+            call.data["points_required"],
+            call.data.get("icon"),
+            call.data.get("member_ids"),
+            call.data.get("task_id"),
+            call.data.get("repeatable", True),
         )
 
     async def delete_reward(call: ServiceCall) -> None:
@@ -827,6 +855,7 @@ async def async_setup_services(hass: HomeAssistant) -> None:
         (SERVICE_REDEEM_REWARD, redeem_reward, REDEEM_REWARD_SCHEMA),
         (SERVICE_ADD_REWARD, add_reward, ADD_REWARD_SCHEMA),
         (SERVICE_DELETE_REWARD, delete_reward, DELETE_REWARD_SCHEMA),
+        (SERVICE_UPDATE_REWARD, update_reward, UPDATE_REWARD_SCHEMA),
         (SERVICE_ADD_LIST_ITEM, add_list_item, ADD_LIST_ITEM_SCHEMA),
         (SERVICE_TOGGLE_LIST_ITEM, toggle_list_item, TOGGLE_LIST_ITEM_SCHEMA),
         (SERVICE_DELETE_LIST_ITEM, delete_list_item, DELETE_LIST_ITEM_SCHEMA),

@@ -307,7 +307,7 @@ export default function TasksView() {
                 <th className="text-left p-3 text-skydark-text-secondary font-medium">Assigned to</th>
                 <th className="text-left p-3 text-skydark-text-secondary font-medium">Frequency</th>
                 <th className="text-left p-3 text-skydark-text-secondary font-medium">Days</th>
-                <th className="text-left p-3 text-skydark-text-secondary font-medium w-16">Points</th>
+                <th className="text-left p-3 text-skydark-text-secondary font-medium w-16">Stars</th>
                 <th className="text-left p-3 text-skydark-text-secondary font-medium">Status</th>
                 <th className="text-left p-3 text-skydark-text-secondary font-medium w-24">Actions</th>
               </tr>

@@ -380,12 +380,74 @@ add_reward:
       required: true
       selector:
         number:
-          min: 0
+          min: 1
+          max: 10
           step: 1
     description:
       name: Description
       selector:
         text:
+    icon:
+      name: Emoji
+      selector:
+        text:
+    member_ids:
+      name: Family member IDs
+      description: Who the reward is for; empty means everyone.
+      selector:
+        object:
+    task_id:
+      name: Chore ID
+      description: Only completions of this chore count toward the reward.
+      selector:
+        text:
+    repeatable:
+      name: Resettable
+      description: Off makes it a one-off reward.
+      selector:
+        boolean:
+
+update_reward:
+  name: Update reward
+  description: Change a reward.
+  fields:
+    reward_id:
+      name: Reward ID
+      required: true
+      selector:
+        text:
+    name:
+      name: Name
+      required: true
+      selector:
+        text:
+    points_required:
+      name: Stars required
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+    icon:
+      name: Emoji
+      selector:
+        text:
+    member_ids:
+      name: Family member IDs
+      description: Who the reward is for; empty means everyone.
+      selector:
+        object:
+    task_id:
+      name: Chore ID
+      description: Only completions of this chore count toward the reward.
+      selector:
+        text:
+    repeatable:
+      name: Resettable
+      description: Off makes it a one-off reward.
+      selector:
+        boolean:
 
 delete_reward:
   name: Delete reward

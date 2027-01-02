@@ -200,6 +200,20 @@ export interface SkydarkReward {
   points_required: number;
   description?: string | null;
   icon?: string | null;
+  member_ids?: string[];
+  task_id?: string | null;
+  repeatable?: boolean;
+  redeemed_by?: string[];
+  progress?: Record<string, number>;
+}
+
+export interface RewardPayload {
+  name: string;
+  points_required: number;
+  icon?: string;
+  member_ids?: string[];
+  task_id?: string;
+  repeatable?: boolean;
 }
 
 export async function fetchRewards(conn: Connection): Promise<{ rewards: SkydarkReward[] }> {
@@ -399,9 +413,16 @@ export async function serviceRedeemReward(
 
 export async function serviceAddReward(
   conn: Connection,
-  data: { name: string; points_required: number; description?: string; icon?: string }
+  data: RewardPayload
 ): Promise<unknown> {
-  return callService(conn, DOMAIN, "add_reward", data);
+  return callService(conn, DOMAIN, "add_reward", { ...data });
+}
+
+export async function serviceUpdateReward(
+  conn: Connection,
+  data: RewardPayload & { reward_id: string }
+): Promise<unknown> {
+  return callService(conn, DOMAIN, "update_reward", { ...data });
 }
 
 export async function serviceDeleteReward(conn: Connection, rewardId: string): Promise<unknown> {
